@@ -7,9 +7,9 @@ import * as T from 'three'
 import { makeShiba, type Pose } from './shiba'
 import portrait from '../art/kuro.png'
 import { gazeTarget, idleClock, strokes } from './motion.mjs'
-import { useKuro } from './store'
+import { api, useKuro } from './store'
 import { petName } from '../desktop/state.mjs'
-import type { Reaction, touchMap } from './touch'
+import { movedBeyondTap, type Reaction, type touchMap } from './touch'
 
 // 两个窗口的姿势和尺寸可能不同。以画布为键，只读取用户实际看到的那一帧。
 const touches = new WeakMap<HTMLCanvasElement, ReturnType<typeof touchMap>>()
@@ -19,12 +19,64 @@ export function pickPart(element: Element, event: { clientX: number; clientY: nu
   const x = (event.clientX - box.left) / box.width - 0.5
   const y = (event.clientY - box.top) / box.height
   const canvas = element.querySelector('canvas')
-  const part = canvas
-    ? touches.get(canvas)?.hit(x, y)
-    : Math.abs(x) < 0.26 && y > 0.05 && y < 0.55
-      ? ('pat' as const)
-      : undefined
-  return { x, y, part }
+  let part = canvas ? touches.get(canvas)?.hit(x, y) : undefined
+  // 3D 部位之外的可操作区域。睡姿、翻身、玩球和道具沿用各自的点击行为，静态头像也能摸头。
+  const pose = element.classList
+  if (
+    !part &&
+    ((!canvas && Math.abs(x) < 0.26 && y > 0.05 && y < 0.9) ||
+      (pose.contains('sleep') && Math.abs(x + 0.08) < 0.28 && y > 0.32 && y < 0.91) ||
+      (pose.contains('belly') && Math.abs(x) < 0.42 && y > 0.49 && y < 0.94) ||
+      (pose.contains('play') && Math.abs(x) < 0.428 && y > 0.23 && y < 0.956) ||
+      ((pose.contains('jobs') || pose.contains('news')) &&
+        Math.abs(x) < 0.21 &&
+        y > 0.43 &&
+        y < 0.68))
+  )
+    part = 'pat'
+  return { x, part }
+}
+
+// 狗会自己走动，用户也可能把鼠标停在原地。每帧投影后用最近的位置复查，
+// 防止狗离开光标以后透明窗口还拦着点击。只有命中状态改变时才通知主进程。
+function useClickThrough(floating: boolean) {
+  const button = useRef<HTMLButtonElement>(null)
+  const refresh = useRef<(() => void) | undefined>(undefined)
+  useEffect(() => {
+    if (!floating) return
+    let cursor: { clientX: number; clientY: number } | undefined
+    let inside = false
+    function check() {
+      const hit = !!(
+        cursor &&
+        button.current &&
+        (document.elementFromPoint(cursor.clientX, cursor.clientY)?.closest('aside') ||
+          pickPart(button.current, cursor).part)
+      )
+      if (inside === hit) return
+      inside = hit
+      api?.hit(hit)
+    }
+    function move(e: MouseEvent) {
+      cursor = { clientX: e.clientX, clientY: e.clientY }
+      check()
+    }
+    function leave() {
+      cursor = undefined
+      check()
+    }
+    refresh.current = () => {
+      if (cursor) check()
+    }
+    window.addEventListener('mousemove', move)
+    document.addEventListener('mouseleave', leave)
+    return () => {
+      refresh.current = undefined
+      window.removeEventListener('mousemove', move)
+      document.removeEventListener('mouseleave', leave)
+    }
+  }, [floating])
+  return { button, refresh }
 }
 
 function isHead(part?: Reaction) {
@@ -46,8 +98,13 @@ export function Puppy({
   floating?: boolean
   since?: number
 }) {
+  const { button, refresh } = useClickThrough(floating)
   const stroke = useRef(strokes())
-  const pressed = useRef<Reaction | undefined>(undefined)
+  const pressed = useRef<{
+    screenX: number
+    screenY: number
+    part?: Reaction
+  } | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [unsupported, setUnsupported] = useState(false)
   const { quiet, mail = [], readMail = [] } = useKuro()
@@ -159,6 +216,7 @@ export function Puppy({
         )
         renderer.render(scene, camera)
         map.project(camera)
+        refresh.current?.()
       }
       // 交互和过渡期更频繁地绘制，静止、睡觉和隐藏时降低频率。实际帧间隔还包含绘制时间，动作进度仍按时间计算。
       timer = window.setTimeout(
@@ -204,6 +262,7 @@ export function Puppy({
   }, [])
   return (
     <button
+      ref={button}
       className={'puppy ' + pose}
       data-unread={unread.current || undefined}
       aria-label={
@@ -218,30 +277,35 @@ export function Puppy({
                 : '摸摸' + petName
       }
       onPointerDown={(e) => {
-        if (!floating && e.isPrimary && e.button === 0)
-          pressed.current = pickPart(e.currentTarget, e).part
+        if (floating || !e.isPrimary || e.button !== 0) return
+        const { screenX, screenY } = e
+        pressed.current = { screenX, screenY, part: pickPart(e.currentTarget, e).part }
+      }}
+      onPointerCancel={() => {
+        pressed.current = null
       }}
       onPointerMove={(e) => {
+        // 同一按钮内拖动后松开也会产生 click。只要中途越过阈值，即使移回原点也要取消这次点击。
+        if (pressed.current && movedBeyondTap(pressed.current, e)) pressed.current = null
         const { x, part } = pickPart(e.currentTarget, e)
         const available = !quiet && !e.buttons && (pose === 'idle' || pose === 'pat')
         const response = stroke.current(e.timeStamp, x, available && isHead(part))
         if (response) onStroke(response)
       }}
-      onPointerLeave={(e) => stroke.current(e.timeStamp, 0, false)}
+      onPointerLeave={(e) => {
+        pressed.current = null
+        stroke.current(e.timeStamp, 0, false)
+      }}
       onClick={
         floating
           ? undefined
           : (e) => {
               // 键盘激活没有指针坐标，沿用摸头。睡觉和玩球时点击仍交给上层处理。
-              if (
-                !e.detail ||
-                unsupported ||
-                pose === 'sleep' ||
-                pose === 'play' ||
-                pose === 'belly'
-              )
-                onTouch('pat')
-              else if (pressed.current) onTouch(pressed.current)
+              const press = pressed.current
+              pressed.current = null
+              if (!e.detail) return onTouch('pat')
+              if (!press || movedBeyondTap(press, e)) return
+              if (press.part) onTouch(press.part)
             }
       }
     >

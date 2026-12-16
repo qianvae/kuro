@@ -147,7 +147,7 @@ scene 场景
 
 1. **找到爪子。** [shiba.ts](../src/shiba.ts) 创建前爪 `foot` 时，把它挂在肩膀 `arm` 下。狗的身体一动，爪子在画面上的位置也会变。[touch.ts](../src/touch.ts) 的 `touchMap` 保存每个点击区域相对于关节的位置。每帧绘制后，用 `node.matrixWorld` 算出世界坐标，再用 `project(camera)` 得到相机里的位置。每个区域只需要投影一个点。
 2. **对齐坐标。** [Puppy.tsx](../src/Puppy.tsx) 的 `pickPart` 把鼠标位置换成画布比例。假设画布宽高都是 200，按下的位置离左边 80、离顶部 176，那么 `x = 80 / 200 - 0.5 = -0.1`，`y = 176 / 200 = 0.88`。把它和各个椭圆的中心比较，横纵距离分别除以对应半径，平方和不超过 1 就算点中了。鼻子和头部重叠时，排在前面的鼻子优先。
-3. **区分点击和拖动。** [main.tsx](../src/main.tsx) 的 `Floating` 在按下时记住部位。移动超过 3 个屏幕逻辑像素就进入拖动，松手时由 `end` 检查是否取消或拖动。单击会先检查是否正在送信，再交给 `usePose.touch` 判断是否需要叫醒或重新抛球。普通坐姿下，左爪会选中 `paw-left`。连续点击同一部位时，`replay` 让动作从头计时。
+3. **区分点击和拖动。** 两个窗口的 `movedBeyondTap` 都以 3 个屏幕逻辑像素为界。超过阈值后，即使移回原点也算拖动。小窝会取消点击，桌宠则跟着鼠标移动。[main.tsx](../src/main.tsx) 的 `Floating` 在按下时记住部位和信件 ID。松手时 `end` 会对比当前的信件 ID。期间如果刚好来了新信，原来的点击就失效，新信仍是未读。正常单击交给 `usePose.touch` 判断是否需要叫醒或重新抛球。普通坐姿下，左爪会选中 `paw-left`。连续点击同一部位时，`replay` 让动作从头计时。
 4. **让一只爪子抬起来。** [motion.mjs](../src/motion.mjs) 的 `touchMotion` 用负数表示左侧，正数表示右侧。播放到 0.6 秒，左爪的权重是 -1。[shiba.ts](../src/shiba.ts) 对左右两侧分别计算 `Math.max(0, s * touch.paw)`，左侧得到 1，右侧得到 0。于是左肩和腕部转动，右爪仍贴地。动画快结束时权重回到 0，原来的坐姿自然恢复。
 
 试着在项目根目录运行下面的命令，观察抬爪、停留和落地的过程。
@@ -165,7 +165,7 @@ node --input-type=module -e "import { touchMotion } from './src/motion.mjs'; for
 | 晨报何时补发，天气断网怎么办 | [briefing.mjs](../desktop/briefing.mjs) 的 `morningAction`、`weatherService` 和 [Briefing.tsx](../src/Briefing.tsx) 的 `useForecast`。提醒按 Mac 本地时间，预报按北京时间校验日期。 |
 | 哪些数据关机后还在 | [state.mjs](../desktop/state.mjs) 的 `snapshot` 去掉临时活动与气泡期限。[main.cjs](../desktop/main.cjs) 的 `view` 会再加入收件箱摘要和系统登录项状态。 |
 | 开机自启开关为什么有时看不到 | [login.mjs](../desktop/login.mjs) 只给已打包的 Mac 应用提供系统登录项接口。 |
-| 透明区域为什么可以点穿 | [main.tsx](../src/main.tsx) 的 `detect` 做命中判断，[主进程](../desktop/main.cjs) 的 `hit` 处理系统鼠标穿透。 |
+| 透明区域为什么可以点穿 | [Puppy.tsx](../src/Puppy.tsx) 的 `useClickThrough` 在鼠标移动和每帧投影后用 `pickPart` 判断光标下有没有大壮，[主进程](../desktop/main.cjs) 的 `hit` 处理系统鼠标穿透。 |
 | 界面布局与气泡位置 | [style.css](../src/style.css) 里的 `.hero`、`.floating` 和 `.alert`，以及 [briefing.css](../src/briefing.css) 里的 `.brief-content`。 |
 | 最终应用包里有什么 | [vite.config.ts](../vite.config.ts) 设置前端资源相对路径，[package.mjs](../desktop/package.mjs) 选择打包文件、制作图标并做本地签名。 |
 

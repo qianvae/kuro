@@ -47,7 +47,7 @@ import { chime } from './chime'
 import { defaultVolume, petName } from '../desktop/state.mjs'
 import { parseTask } from './taskText.mjs'
 import { Puppy, pickPart } from './Puppy'
-import { reactions, type Reaction } from './touch'
+import { movedBeyondTap, reactions, type Reaction } from './touch'
 import { type Pose } from './shiba'
 import portrait from '../art/kuro.png'
 import './style.css'
@@ -179,47 +179,31 @@ function Floating() {
   // 任务和生活提醒优先，其次是晨报，最后才是来信。气泡可以先展示，叼信动作还要等狗空闲。
   const canDeliver = visible && !preview && !quiet && !alerts.length && !morningUntil
   const { next, active, later } = useDelivery(canDeliver && pose === 'idle' && !carrying)
-  const drag = useRef<{ x: number; y: number; moved: boolean; part: Reaction } | null>(null)
+  // 按下和抬起必须指向同一封信。期间若有新报告、提醒或试送切换，取消点击，避免误读。
+  const delivery = preview ? pose : active?.id
+  const drag = useRef<{
+    screenX: number
+    screenY: number
+    moved: boolean
+    part: Reaction
+    delivery?: string
+  } | null>(null)
   useEffect(() => {
     api?.onPlay((kind) => play(kind, kind === 'hug' ? 2300 : 6500))
     const timer = setTimeout(() => showTip(false), 7500)
-    let hit = false
-    // 点击和鼠标穿透共用关节投影。特殊姿势额外覆盖球、伸展的四肢等区域。
-    // 只有命中结果变化时才跨进程通知主进程切换鼠标穿透。
-    function detect(e: MouseEvent) {
-      const puppy = document.querySelector('.puppy')!
-      const { x: dx, y: dy, part } = pickPart(puppy, e)
-      const down = puppy.classList.contains('sleep')
-      const playing = puppy.classList.contains('play')
-      const inside =
-        !!document.elementFromPoint(e.clientX, e.clientY)?.closest('aside') ||
-        !!part ||
-        (down && Math.abs(dx + 0.08) < 0.28 && dy > 0.32 && dy < 0.91) ||
-        (puppy.classList.contains('belly') && Math.abs(dx) < 0.42 && dy > 0.49 && dy < 0.94) ||
-        (Math.abs(dx - 0.066) < 0.342 && dy > 0.594 && dy < 0.953) ||
-        (playing && Math.abs(dx) < 0.428 && dy > 0.23 && dy < 0.956)
-      if (hit !== inside) {
-        hit = inside
-        api?.hit(inside)
-      }
-    }
-    window.addEventListener('mousemove', detect)
-    return () => {
-      clearTimeout(timer)
-      window.removeEventListener('mousemove', detect)
-    }
+    return () => clearTimeout(timer)
   }, [])
   // 鼠标释放、取消和丢失捕获都可能到这里。先清除拖动记录，重复到达的结束事件就不会再触发一次点击。
-  function end(cancel = false) {
+  function end(release?: { screenX: number; screenY: number }) {
     if (!drag.current) return
-    const { moved, part } = drag.current
+    const press = drag.current
     drag.current = null
     api?.move('end')
     carry(false)
-    if (!moved && !cancel) {
+    if (release && !press.moved && !movedBeyondTap(press, release) && press.delivery === delivery) {
       if (preview) play(null)
       else if (active) api?.page('inbox', active.id)
-      else touch(part)
+      else touch(press.part)
     }
   }
   return (
@@ -245,28 +229,31 @@ function Floating() {
       )}
       <div
         style={{ width: size, height: size }}
-        onDoubleClick={() => api?.page('home')}
+        onDoubleClick={(e) => {
+          if (pickPart(e.currentTarget.querySelector('.puppy')!, e).part) api?.page('home')
+        }}
         onPointerDown={(e) => {
           if (!e.isPrimary || e.button !== 0) return
-          e.currentTarget.setPointerCapture(e.pointerId)
           // 按下时记住碰到的部位，松手后确认没有拖动才播放，避免狗在两次事件之间转头造成误判。
-          const { part } = pickPart(e.currentTarget, e)
-          drag.current = { x: e.screenX, y: e.screenY, moved: false, part: part ?? 'pat' }
+          const { part } = pickPart(e.currentTarget.querySelector('.puppy')!, e)
+          if (!part) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          drag.current = { screenX: e.screenX, screenY: e.screenY, moved: false, part, delivery }
           api?.move('start')
         }}
         onPointerMove={(e) => {
           const d = drag.current
           if (!d || !e.isPrimary) return
-          if (!d.moved && Math.hypot(e.screenX - d.x, e.screenY - d.y) > 3) {
+          if (!d.moved && movedBeyondTap(d, e)) {
             d.moved = true
             play(null)
             carry(true)
           }
           if (d.moved) api?.move('drag')
         }}
-        onPointerUp={(e) => e.isPrimary && end()}
-        onPointerCancel={(e) => e.isPrimary && end(true)}
-        onLostPointerCapture={(e) => e.isPrimary && end(true)}
+        onPointerUp={(e) => e.isPrimary && end(e)}
+        onPointerCancel={(e) => e.isPrimary && end()}
+        onLostPointerCapture={(e) => e.isPrimary && end()}
       >
         <Puppy
           floating

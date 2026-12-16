@@ -17,12 +17,18 @@ export const reactions = {
 } as const
 export type Reaction = keyof typeof reactions
 
+// 两个窗口共用同一条点击边界。使用屏幕坐标，因为拖动桌宠时画布本身也在移动。
+type Point = { screenX: number; screenY: number }
+export function movedBeyondTap(start: Point, current: Point) {
+  return Math.hypot(current.screenX - start.screenX, current.screenY - start.screenY) > 3
+}
+
 type Rig = {
   head: Object3D
   ears: Object3D[]
   nose: Object3D
   chest: Object3D
-  paws: { foot: Object3D; back: Object3D; arm: Object3D }[]
+  paws: { foot: Object3D; back: Object3D; arm: Object3D; hip: Object3D }[]
   tail: Object3D
 }
 
@@ -47,8 +53,11 @@ export function touchMap({ head, ears, nose, chest, paws, tail }: Rig) {
       ]
     }),
     zone('wag', tail, 0.102, 0.152, 0.66, 0.414, 0.05),
-    zone('belly', chest, 0.214, 0.179, 0, 0.02, 0.38),
+    zone('belly', chest, 0.189, 0.179, 0, 0.02, 0.38),
+    // 后腿外侧超出胸部轮廓。让两块小区域随髋关节移动，不用固定矩形挡住桌面。
+    ...paws.map(({ hip }) => zone('belly', hip, 0.083, 0.11)),
   ]
+  let ready = false
   return {
     project(camera: Camera) {
       // renderer.render 已更新父子节点的世界矩阵。先从关节局部坐标变到世界，再投影到相机。
@@ -58,8 +67,11 @@ export function touchMap({ head, ears, nose, chest, paws, tail }: Rig) {
         center.x /= 2
         center.y = (1 - center.y) / 2
       }
+      ready = true
     },
     hit(x: number, y: number) {
+      // 隐藏窗口可能在第一帧之前就接到鼠标事件，此时所有中心仍是零向量。
+      if (!ready) return
       return zones.find(
         ({ center, rx, ry }) => ((x - center.x) / rx) ** 2 + ((y - center.y) / ry) ** 2 <= 1,
       )?.reaction
