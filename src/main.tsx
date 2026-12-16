@@ -148,6 +148,7 @@ function Floating() {
   const unread = useUnread()
   const { pose, play, touch, stroke, since } = usePose()
   const [tip, showTip] = useState(true)
+  const [carrying, carry] = useState(false)
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   useEffect(() => {
     api?.onPlay(() => play('hug'))
@@ -183,8 +184,8 @@ function Floating() {
     const moved = drag.current.moved
     drag.current = null
     api?.move('end')
-    if (moved || cancel) play(null)
-    else touch()
+    carry(false)
+    if (!moved && !cancel) touch()
   }
   return (
     <div
@@ -203,24 +204,32 @@ function Floating() {
         style={{ width: size, height: size }}
         onDoubleClick={() => api?.page('home')}
         onPointerDown={(e) => {
-          if (e.button !== 0) return
+          if (!e.isPrimary || e.button !== 0) return
           e.currentTarget.setPointerCapture(e.pointerId)
           drag.current = { x: e.screenX, y: e.screenY, moved: false }
           api?.move('start')
         }}
         onPointerMove={(e) => {
           const d = drag.current
-          if (!d) return
+          if (!d || !e.isPrimary) return
           if (!d.moved && Math.hypot(e.screenX - d.x, e.screenY - d.y) > 3) {
             d.moved = true
-            play('drag', 60000)
+            play(null)
+            carry(true)
           }
           if (d.moved) api?.move('drag')
         }}
-        onPointerUp={() => end()}
-        onPointerCancel={() => end(true)}
+        onPointerUp={(e) => e.isPrimary && end()}
+        onPointerCancel={(e) => e.isPrimary && end(true)}
+        onLostPointerCapture={(e) => e.isPrimary && end(true)}
       >
-        <Puppy floating pose={pose} since={since} onPat={touch} onStroke={stroke} />
+        <Puppy
+          floating
+          pose={carrying ? 'drag' : pose}
+          since={since}
+          onPat={touch}
+          onStroke={stroke}
+        />
       </div>
     </div>
   )

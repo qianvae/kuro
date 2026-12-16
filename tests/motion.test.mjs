@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { gazeTarget, habits, idleClock, steps, strokes } from '../src/motion.mjs'
+import { gazeTarget, habits, idleClock, steps, strokes, suspension } from '../src/motion.mjs'
 
 test('gaze stays bounded, preserves direction on distant displays and centers at the eyes', () => {
   assert.deepEqual(gazeTarget(0, 0), { x: 0, y: 0 })
@@ -58,4 +58,22 @@ test('repeated strokes unlock a single belly rub before resetting', () => {
   const move = strokes()
   const effects = Array.from({ length: 7 }, (_, i) => move(i * 320, i % 2 ? 0.2 : 0, true))
   assert.deepEqual(effects, [undefined, undefined, 'pat', 'pat', 'pat', 'belly', undefined])
+})
+
+test('the hanging body trails the hand, falls, cushions and settles at different frame rates', () => {
+  for (const fps of [14, 30, 60]) {
+    const advance = suspension()
+    let pose
+    for (let i = 0; i < fps; i++) pose = advance(1 / fps, true, 1500)
+    assert.ok(pose.angle < -0.15 && pose.lift > 0.99)
+    for (let i = 0; i < fps; i++) pose = advance(1 / fps, true, -1500)
+    assert.ok(pose.angle > 0.15)
+    pose = advance(0.08, false, 0)
+    assert.ok(pose.lift > 0.7 && pose.lift < 0.8 && pose.cushion === 0)
+    advance(0.08, false, 0)
+    pose = advance(0.12, false, 0)
+    assert.ok(pose.lift === 0 && pose.cushion > 0.85)
+    for (let i = 0; i < fps; i++) pose = advance(1 / fps, false, 0)
+    assert.ok(pose.lift === 0 && pose.cushion === 0 && Math.abs(pose.angle) < 0.001)
+  }
 })

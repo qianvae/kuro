@@ -87,6 +87,19 @@ export function Puppy({
       if (box.width && box.height)
         look((e.clientX - box.left) / box.width - 0.5, (e.clientY - box.top) / box.height - 0.36)
     }
+    let previousX = 0,
+      sample = -Infinity,
+      speed = 0
+    function hand(e: PointerEvent) {
+      if (!e.isPrimary || !(e.buttons & 1)) return
+      const dt = e.timeStamp - sample
+      speed =
+        e.type === 'pointerdown' || dt > 120
+          ? 0
+          : ((e.screenX - previousX) * 1000) / Math.max(4, dt)
+      previousX = e.screenX
+      sample = e.timeStamp
+    }
     const habit = idleClock()
     const draw = () => {
       const now = performance.now()
@@ -110,6 +123,7 @@ export function Puppy({
           active ? y : 0,
           elapsed / 1000,
           idle,
+          now - sample < 95 ? speed : 0,
         )
         renderer.render(scene, camera)
         centers.set(el, center.project(camera))
@@ -128,11 +142,17 @@ export function Puppy({
               : 72,
       )
     }
+    if (floating) {
+      window.addEventListener('pointerdown', hand)
+      window.addEventListener('pointermove', hand)
+    }
     const unsubscribe = floating ? window.kuro?.onGaze(look) : undefined
     if (!unsubscribe) window.addEventListener('pointermove', track)
     draw()
     return () => {
       clearTimeout(timer)
+      window.removeEventListener('pointerdown', hand)
+      window.removeEventListener('pointermove', hand)
       unsubscribe?.()
       observer.disconnect()
       window.removeEventListener('pointermove', track)

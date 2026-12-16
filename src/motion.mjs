@@ -73,3 +73,33 @@ export function strokes() {
     if (turns) return 'pat'
   }
 }
+
+// A damped pendulum follows the hand. On release the lift drops under gravity,
+// followed by a short compression/rebound at the paws.
+export function suspension() {
+  let angle = 0,
+    velocity = 0,
+    lift = 0,
+    release = 0,
+    peak = 0
+  return (dt, held, speed) => {
+    const target = held ? -Math.tanh(speed / 950) * 0.19 : 0
+    for (let remaining = dt; remaining > 0; remaining -= 1 / 120) {
+      const step = Math.min(remaining, 1 / 120)
+      velocity += ((target - angle) * 155 - velocity * 15) * step
+      angle += velocity * step
+    }
+    if (held) {
+      lift += (1 - lift) * (1 - Math.exp(-dt * 14))
+      peak = lift
+      release = 0
+    } else {
+      release += dt
+      lift = peak * Math.max(0, 1 - (release / 0.16) ** 2)
+    }
+    const phase = (release - 0.16) / 0.36
+    const cushion =
+      phase > 0 && phase < 1 ? peak * Math.sin(phase * Math.PI) * (1 - phase) * 1.65 : 0
+    return { lift, angle, cushion }
+  }
+}
