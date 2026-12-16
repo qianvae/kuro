@@ -11,6 +11,7 @@ export async function chime(kind: 'task' | 'mail', volume = defaultVolume) {
   if (playing || volume <= 0) return
   playing = true
   let context: AudioContext | undefined
+  let timeout: number | undefined
   try {
     const audio = new AudioContext()
     context = audio
@@ -23,15 +24,27 @@ export async function chime(kind: 'task' | 'mail', volume = defaultVolume) {
     const gain = audio.createGain()
     gain.gain.value = volume / 100
     source.connect(gain).connect(audio.destination)
-    await audio.resume()
-    await new Promise<void>((resolve) => {
+    // 设备断开时，resume 可能一直等待，音频时钟也可能停住，导致 onended 永远不来。
+    // 用页面计时器给整次播放留出两秒启动余量。超时后关闭旧上下文，让下一条提醒可以重新尝试。
+    await new Promise<void>((resolve, reject) => {
+      timeout = window.setTimeout(
+        () => reject(new Error('音频设备播放超时')),
+        buffer.duration * 1000 + 2000,
+      )
       source.onended = () => resolve()
-      source.start(audio.currentTime + 0.06)
+      audio
+        .resume()
+        .then(() => {
+          // 设备恢复时，超时的旧铃声不能补播。
+          if (audio.state !== 'closed') source.start(audio.currentTime + 0.06)
+        })
+        .catch(reject)
     })
   } catch (error) {
     console.warn('提示音播放失败', error)
   } finally {
+    window.clearTimeout(timeout)
     playing = false
-    await context?.close()
+    await context?.close().catch((error) => console.warn('音频设备释放失败', error))
   }
 }

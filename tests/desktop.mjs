@@ -276,6 +276,43 @@ try {
   await checkSounds(5)
   await btn(pet, '已完成').click()
   await pet.locator('.puppy.cheer').waitFor()
+  // 模拟设备卡住。第一次 resume 永不完成，第二次启动音源但不派发 ended。
+  // 只在临时小窝里替换音频接口，每次超时后都必须能够再次试听。
+  await click('设置')
+  await home.evaluate(() => {
+    const NativeAudio = window.AudioContext
+    window.stalled = []
+    window.AudioContext = class extends NativeAudio {
+      constructor() {
+        super()
+        window.stalled.push(this)
+      }
+      resume() {
+        return window.stalled.length === 1 ? new Promise(() => {}) : Promise.resolve()
+      }
+      createBufferSource() {
+        const source = super.createBufferSource()
+        source.start = () => {
+          this.started = true
+        }
+        return source
+      }
+    }
+  })
+  try {
+    for (const i of [0, 1]) {
+      await click('试听消息音')
+      await home.waitForFunction((index) => window.stalled[index]?.state === 'closed', i, {
+        timeout: 6000,
+      })
+    }
+    assert.equal(await home.evaluate(() => window.stalled[1].started), true)
+  } finally {
+    await home.evaluate(() => {
+      window.AudioContext = Object.getPrototypeOf(window.AudioContext)
+      delete window.stalled
+    })
+  }
   console.log('Desktop smoke passed')
 } finally {
   await app.close()
