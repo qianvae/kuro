@@ -70,9 +70,17 @@ const conditions = {
   97: '强雷雨',
   99: '雷雨伴冰雹',
 }
+export const weatherCity = { name: '北京', latitude: 39.9042, longitude: 116.4074 }
 const forecastUrl =
-  'https://api.open-meteo.com/v1/forecast?latitude=39.12&longitude=117.20&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FShanghai&forecast_days=1'
-const tianjin = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
+  'https://api.open-meteo.com/v1/forecast?' +
+  new URLSearchParams({
+    latitude: String(weatherCity.latitude),
+    longitude: String(weatherCity.longitude),
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+    timezone: 'Asia/Shanghai',
+    forecast_days: '1',
+  })
+const forecastDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
 export function parseWeather(daily, now) {
   const date = daily?.time?.[0]
   const code = daily?.weather_code?.[0]
@@ -80,7 +88,7 @@ export function parseWeather(daily, now) {
   const high = daily?.temperature_2m_max?.[0]
   const chance = daily?.precipitation_probability_max?.[0]
   if (
-    date !== tianjin.format(now) ||
+    date !== forecastDate.format(now) ||
     !Number.isInteger(code) ||
     !conditions[code] ||
     !Number.isFinite(low) ||
@@ -114,12 +122,12 @@ export function weatherService(request, clock = Date.now) {
       cached = parseWeather(body.daily, clock())
       return cached
     } catch {
-      return cached?.date === tianjin.format(clock()) ? { ...cached, stale: true } : null
+      return cached?.date === forecastDate.format(clock()) ? { ...cached, stale: true } : null
     }
   }
   return () => {
     const now = clock()
-    if (cached?.date === tianjin.format(now) && now - cached.at < 3600000)
+    if (cached?.date === forecastDate.format(now) && now - cached.at < 3600000)
       return Promise.resolve(cached)
     pending ??= download().finally(() => {
       pending = undefined

@@ -41,7 +41,12 @@ import {
   type Report,
 } from './store'
 import { Briefing, MorningTip } from './Briefing'
-import { dayKey as localDay, defaultMorning, validMorning } from '../desktop/briefing.mjs'
+import {
+  dayKey as localDay,
+  defaultMorning,
+  validMorning,
+  weatherCity,
+} from '../desktop/briefing.mjs'
 import { Inbox, MailTip, useUnread } from './Inbox'
 import { chime } from './chime'
 import { defaultVolume, petName } from '../desktop/state.mjs'
@@ -694,7 +699,7 @@ function Settings() {
         </>
       )}
       <p>
-        个人数据只保存在本机。{api && '简报用天津市区固定坐标联网查询天气。'}
+        个人数据只保存在本机。{api && '简报用' + weatherCity.name + '市区固定坐标联网查询天气。'}
         {api ? '关闭小窝后仍能提醒，退出桌宠后停止。' : '网页预览需要保持页面打开。'}
       </p>
     </section>

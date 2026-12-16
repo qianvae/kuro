@@ -96,12 +96,16 @@ const daily = {
   precipitation_probability_max: [0],
 }
 const start = Date.parse('2026-12-16T09:00:00+08:00')
-test('预报合并并发请求，离线只用天津当天缓存，不跨日展示旧天气', async () => {
+test('预报合并并发请求，离线只用北京当天缓存，不跨日展示旧天气', async () => {
   let now = start,
     calls = 0
   const load = weatherService(
     async (url, options) => {
-      assert.equal(new URL(url).hostname, 'api.open-meteo.com')
+      const { hostname, searchParams } = new URL(url)
+      assert.equal(hostname, 'api.open-meteo.com')
+      assert.equal(searchParams.get('latitude'), '39.9042')
+      assert.equal(searchParams.get('longitude'), '116.4074')
+      assert.equal(searchParams.get('timezone'), 'Asia/Shanghai')
       assert.equal(options.credentials, 'omit')
       if (++calls > 1) throw new Error('offline')
       return { ok: true, json: async () => ({ daily }) }

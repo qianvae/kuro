@@ -15,7 +15,7 @@ import {
   Sunrise,
 } from 'lucide-react'
 import { api, send, useKuro, type Forecast, type Letter, type Task } from './store'
-import { dayKey, latestReport, todaysTasks } from '../desktop/briefing.mjs'
+import { dayKey, latestReport, todaysTasks, weatherCity } from '../desktop/briefing.mjs'
 import './briefing.css'
 
 const time = (at: number) =>
@@ -61,9 +61,13 @@ export function MorningTip() {
         早安，晨间简报到啦
       </strong>
       <p>
+        {weatherCity.name}
         {result
-          ? '天津 · ' + result.condition + ' ' + result.low + '～' + result.high + '°C · '
-          : ''}
+          ? `${result.condition} ${result.low}～${result.high}°C`
+          : result === null
+            ? '天气暂不可用'
+            : '天气查询中'}
+        {' · '}
         {count ? count + ' 件待办' : '今天暂无待办'}
       </p>
       <div>
@@ -81,7 +85,7 @@ function Weather({ day }: { day: string }) {
       <div className="forecast">
         <strong>
           <Cloud size={22} />
-          天津天气
+          {weatherCity.name}天气
         </strong>
         {!api ? (
           '桌面版可查看预报'
@@ -108,7 +112,7 @@ function Weather({ day }: { day: string }) {
     <div className="forecast">
       <strong>
         <Icon size={24} />
-        天津 · {condition}
+        {weatherCity.name} · {condition}
       </strong>
       <b>
         {low}～{high}°C{chance !== null && <span>降水概率 {chance}%</span>}
