@@ -4,3 +4,47 @@ export function gazeTarget(dx, dy) {
   const distance = Math.hypot(0.31, dx, dy)
   return { x: dx / distance, y: dy / distance }
 }
+
+export const habits = ['stretch', 'walk', 'yawn', 'scratch']
+
+// The local idle clock is disposable. No missed actions are queued across sleep.
+export function idleClock(random = Math.random) {
+  let next = 9
+  let index = 0
+  let last = 0
+  let direction = 1
+  const duration = 4.8
+  return (time, available) => {
+    if (!available || time - last > 1) next = time + 9
+    last = time
+    if (time >= next + duration) {
+      next = time + 15 + 12 * random()
+      index = (index + 1) % habits.length
+      if (!index) direction *= -1
+    }
+    if (time < next) return
+    return { name: habits[index], age: time - next, direction }
+  }
+}
+
+export function ramp(t, start, end) {
+  const v = Math.max(0, Math.min(1, (t - start) / (end - start)))
+  return v * v * (3 - 2 * v)
+}
+
+// Each pair of diagonal paws moves only during its swing phase.
+// Four beats out, a sniff, then four beats back to the same footprint.
+export function steps(age, direction) {
+  const beats = (start) => 4 * ramp(age, start, start + 1.65)
+  const out = beats(0.26)
+  const home = beats(2.57)
+  const stride = (phase, foot) => ramp(phase, foot, foot + 1) + ramp(phase, foot + 2, foot + 3)
+  const feet = [0, 1].map((foot) => {
+    const progress = stride(out, foot) - stride(home, foot)
+    return {
+      x: direction * progress * 0.24,
+      lift: 0.144 * Math.abs(Math.sin(Math.PI * progress)),
+    }
+  })
+  return { x: (feet[0].x + feet[1].x) / 2, feet }
+}

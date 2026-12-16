@@ -2,6 +2,8 @@ import { makeBall } from './ball'
 import * as T from 'three'
 import { coat, point, smooth, gauss as g, color, black, ivory, ginger } from './coat'
 
+import { steps, type idleClock } from './motion.mjs'
+
 const sides = [-1, 1]
 export type Pose = 'idle' | 'pat' | 'hug' | 'sleep' | 'drag' | 'breathe' | 'cheer' | 'play'
 function group(parent: T.Object3D, x = 0, y = 0, z = 0) {
@@ -188,16 +190,19 @@ function muzzle(head: T.Group) {
   const lip = new T.PlaneGeometry(1, 1, 60, 12)
   const positions = lip.attributes.position
   const resting = positions.clone()
+  const open = positions.clone()
   for (let i = 0; i < positions.count; i++) {
     const x = positions.getX(i) * 0.708
     const t = 0.5 - positions.getY(i)
     const fraction = t * (1 - (x / 0.355) ** 4)
     const y = smile(x) - (0.019 + 0.092 * g(x, 0.145)) * fraction
     positions.setXYZ(i, x, y, front(x, y) + 0.015)
+    const gape = smile(x) - (0.028 + 0.235 * g(x, 0.18)) * fraction
+    open.setXYZ(i, x, gape, front(x, gape) + 0.026 + 0.14 * fraction * g(x, 0.18))
     const shut = smile(x) - 0.018 * fraction
     resting.setXYZ(i, x, shut, front(x, shut) + 0.015)
   }
-  lip.morphAttributes.position = [resting]
+  lip.morphAttributes.position = [resting, open]
   lip.computeVertexNormals()
   const mouth = shape(head, lip, '#251416', 0, 0, 0)
   mouth.material.side = T.DoubleSide
@@ -258,12 +263,14 @@ function muzzle(head: T.Group) {
     0.009,
   )
   seam.scale.x = 0.82
-  return (retracted: number, t: number) => {
+  return (retracted: number, t: number, yawn: number) => {
+    mouth.morphTargetInfluences![1] = yawn * (1 - retracted)
+    tongue.rotation.x = 0.59 + 0.43 * yawn
     mouth.morphTargetInfluences![0] = retracted
     tongue.scale.y = (0.91 + 0.054 * Math.sin(t * 7)) * (1 - retracted)
     tongue.visible = retracted < 0.96
-    tongue.position.y = -0.439 + 0.051 * retracted
-    tongue.position.z = front(0, -0.401) + 0.021 - 0.1 * retracted
+    tongue.position.y = -0.439 + 0.051 * retracted - 0.158 * yawn
+    tongue.position.z = front(0, -0.401) + 0.021 - 0.1 * retracted - 0.17 * yawn
   }
 }
 function addTail(body: T.Group) {
@@ -472,10 +479,42 @@ export function makeShiba(scene: T.Scene) {
     ballTime = 0,
     wag = 0,
     breathPhase = 0
-  return (t: number, pose: Pose, x: number, y: number, elapsed: number) => {
+  const planted = steps(0, 1)
+  let bow = 0,
+    yawn = 0,
+    scratch = 0,
+    stroll = 0,
+    walkAge = 0,
+    facing = 1
+  return (
+    t: number,
+    pose: Pose,
+    x: number,
+    y: number,
+    elapsed: number,
+    habit?: ReturnType<ReturnType<typeof idleClock>>,
+  ) => {
     const dt = Math.min(Math.max(0, t - last), 0.15)
     last = t
     const ease = 1 - Math.exp(-dt * 8)
+    // Fade interrupted movements back to neutral without snapping the skeleton.
+    const age = habit?.age ?? 0
+    const amount = smooth(age, 0.15, 1.35) * (1 - smooth(age, 3.05, 4.45))
+    if (habit) facing = habit.direction
+    bow += ((habit?.name === 'stretch' ? amount : 0) - bow) * ease
+    yawn += ((habit?.name === 'yawn' ? amount : 0) - yawn) * ease
+    scratch += ((habit?.name === 'scratch' ? amount : 0) - scratch) * ease
+    const rub = scratch * Math.sin(23 * t)
+    if (habit?.name === 'walk') walkAge = age
+    stroll += (Number(habit?.name === 'walk') - stroll) * ease
+    const gait = stroll > 0.001 ? steps(walkAge, facing) : planted
+    const offset = gait.x * stroll
+    const sniff = g(walkAge - 2.24, 0.36) * stroll
+    const turn =
+      facing *
+      stroll *
+      (smooth(walkAge, 0, 0.5) - 2 * smooth(walkAge, 2.1, 2.95) + smooth(walkAge, 4, 4.7))
+    const bob = stroll * (gait.feet[0].lift + gait.feet[1].lift)
     const happy = pose === 'pat' || pose === 'hug' || pose === 'cheer'
     const active = pose === 'play'
     const breathing = pose === 'breathe'
@@ -493,7 +532,8 @@ export function makeShiba(scene: T.Scene) {
     const ball = showBall(ballTime, play * (1 - sleep))
     const chase = play * (1 - sleep)
     const aim = T.MathUtils.clamp(ball.x, -1, 1)
-    const attention = (1 - sleep) * (1 - play) * (1 - affection)
+    const attention =
+      (1 - sleep) * (1 - play) * (1 - affection) * (1 - Math.max(stroll, bow, scratch, yawn))
     const eyeEase = 1 - Math.exp(-dt * 24)
     glanceX += (x * attention + aim * chase - glanceX) * eyeEase
     glanceY += (y * attention + chase * (1 - ball.air) - glanceY) * eyeEase
@@ -507,51 +547,82 @@ export function makeShiba(scene: T.Scene) {
     const curiosity = pose === 'idle' ? Math.max(0, Math.cos(t * 0.48)) ** 16 : 0
     const blink = Math.max(g(((t + 1.04) % 4.7) - 0.5, 0.09), g(((t + 1.07) % 8.27) - 0.5, 0.086))
     closed +=
-      (Number(sleepy > 0.37 || affection > 0.38 || breathing) - closed) * (1 - Math.exp(-dt * 11))
+      (Number(
+        sleepy > 0.37 ||
+          affection > 0.38 ||
+          breathing ||
+          yawn > 0.36 ||
+          scratch > 0.44 ||
+          bow > 0.6,
+      ) -
+        closed) *
+      (1 - Math.exp(-dt * 11))
     const pounce = (1 - smooth(ball.air, 0, 0.62)) * chase
     dog.rotation.y = -0.166 + yaw * 0.207 - 0.314 * settle + chase * 0.166
+    dog.position.x = offset
     dog.position.y = held * 0.058 + (pose === 'cheer' ? 0.084 * Math.abs(Math.sin(t * 8)) : 0)
     body.position.set(
       0,
-      0.826 + inhale * 0.011 - 0.251 * settle - 0.065 * pounce,
+      0.826 + inhale * 0.011 - 0.251 * settle - 0.065 * pounce - 0.17 * bow + 0.31 * bob,
       -0.127 - 0.205 * settle,
     )
-    chest.rotation.x = 1.265 * settle + 0.098 * pounce
+    chest.rotation.x = 1.265 * settle + 0.098 * pounce + 0.92 * bow + 0.35 * sniff
     chest.scale.set(1 + 0.097 * settle, 1 + 0.025 * inhale + 0.099 * settle, 1 - 0.107 * settle)
     head.rotation.order = 'YXZ'
-    head.rotation.y = yaw + 0.066 * Math.sin(t * 1.35) * (1 - sleep) + 0.074 + 0.205 * sleep
+    head.rotation.y =
+      yaw +
+      0.066 * Math.sin(t * 1.35) * (1 - sleep) +
+      0.074 +
+      0.205 * sleep +
+      0.48 * turn -
+      0.27 * facing * scratch
     head.rotation.x =
-      pitch - 0.039 * affection + 0.239 * pillow + 0.018 * Math.sin(t * 2) * (1 - sleep) - 0.062
+      pitch -
+      0.37 * yawn +
+      0.17 * bow +
+      0.39 * sniff -
+      0.039 * affection +
+      0.239 * pillow +
+      0.018 * Math.sin(t * 2) * (1 - sleep) -
+      0.062
     head.rotation.z =
       0.073 -
-      0.238 * curiosity +
+      0.238 * curiosity -
+      facing * (0.49 * scratch + 0.05 * rub) +
       0.027 * Math.sin(t * 1.59) * (1 - sleep) +
       affection * 0.117 * Math.sin(t * 5) -
       0.149 * pillow -
       0.185 * aim * chase
     head.position.set(
-      0.148 * aim * chase - 0.025 * settle,
+      0.148 * aim * chase - 0.025 * settle + 0.14 * turn + facing * scratch * 0.1,
       2.051 +
         inhale * (breathing ? 0.064 : 0.014) -
         1.058 * sleep +
         affection * 0.037 -
-        0.162 * pounce,
-      0.109 + 0.672 * sleep + 0.162 * pounce,
+        0.162 * pounce -
+        0.73 * bow -
+        0.3 * sniff -
+        0.235 * scratch +
+        0.42 * bob,
+      0.109 + 0.672 * sleep + 0.162 * pounce + 0.52 * bow + 0.17 * sniff,
     )
     retracted += (Number(sleepy > 0.22 || breathing) - retracted) * ease
-    moveJaw(retracted, t)
+    moveJaw(retracted, t, yawn)
     tag.rotation.z =
       0.06 * Math.sin(t * 2.35) + 0.17 * affection * Math.sin(t * 5) - 0.23 * aim * chase
     tag.position.z = 0.768 - 0.35 * settle
-    tag.visible = settle < 0.39
+    tag.visible = settle + bow < 0.39
     wag += dt * (6.15 + 6 * affection + 5.85 * chase)
     tail.position.set(0.34 - 0.061 * settle, -0.561 + 0.263 * settle, -0.401 - 0.154 * settle)
+    tail.position.y += 0.47 * bow
+    // Curl the tail behind the haunch as the dog steps toward the right edge.
+    tail.rotation.y = 1.93 * Math.max(0, offset)
     tail.rotation.z =
       0.011 +
       Math.sin(wag) * (0.116 + 0.134 * affection + 0.135 * chase) * (1 - sleep) -
       0.232 * settle
     tail.rotation.x = 0.163 * Math.sin(wag * 0.61) * (1 - sleep) - 0.165 * settle
-    shadow.position.x = 0.035 + 0.058 * settle
+    shadow.position.x = 0.035 + 0.058 * settle + offset
     shadow.scale.x = 1 + 0.211 * settle
     for (let i = 0; i < 2; i++) {
       const s = sides[i]
@@ -571,20 +642,28 @@ export function makeShiba(scene: T.Scene) {
           0.446 * sleep +
           curiosity * 0.094 * i +
           0.078 * twitch +
-          0.119 * pounce)
+          0.119 * pounce +
+          0.29 * yawn +
+          (s === facing ? 0.61 * scratch + 0.14 * rub : 0))
       ears[i].rotation.x = 0.1 + 0.083 * Math.sin(t * 2 + i) * (1 - sleep) + 0.074 * twitch
       const { arm, foot, hip } = paws[i]
+      const step = gait.feet[i],
+        hind = gait.feet[1 - i]
+      const itching = s === facing ? scratch : 0
+      const kick = s === facing ? rub : 0
+      hip.rotation.x = -2.02 * itching - 0.21 * kick
       hip.position.set(
-        s * (0.533 + 0.046 * settle),
-        0.452 - body.position.y,
-        -0.217 - 0.287 * settle,
+        s * (0.533 + 0.046 * settle + 0.25 * itching) + hind.x * stroll - offset,
+        0.452 - body.position.y + hind.lift * stroll + 0.29 * itching + 0.089 * kick,
+        -0.217 - 0.287 * settle + 0.52 * itching,
       )
       const { raise, tap, recoil } = ball.impulse(s)
       const swat = chase * (raise * 1.103 + tap * 0.553 + recoil * 0.457)
-      const reach = 0.987 * settle
+      const reach = 0.987 * settle + 0.83 * bow
       arm.rotation.order = 'XYZ'
       arm.rotation.x = -reach - 1.81 * hug - 0.399 * held - swat * 0.826
-      arm.rotation.z = s * (0.718 * hug + 0.24 * held + 0.133 * settle + 0.468 * swat)
+      arm.rotation.z =
+        s * (0.718 * hug + 0.24 * held + 0.133 * settle + 0.468 * swat) + step.x * stroll - offset
       // Solve the shoulder height from the wrist offset so a planted paw
       // stays at ground level as the spine rotates and the foreleg extends.
       wrist.copy(foot.position).applyQuaternion(arm.quaternion)
@@ -592,18 +671,21 @@ export function makeShiba(scene: T.Scene) {
       const lifted = Math.max(hug, held, Math.min(1, swat * 2))
       arm.position.set(
         s * (0.303 + 0.039 * settle),
-        T.MathUtils.lerp(grounded, 1.002 - 0.123 * chase, lifted) - body.position.y,
-        0.363 + 0.318 * settle + 0.12 * swat,
+        T.MathUtils.lerp(grounded, 1.002 - 0.123 * chase, lifted) -
+          body.position.y +
+          step.lift * stroll,
+        0.363 + 0.318 * settle + 0.12 * swat + 0.21 * bow,
       )
       foot.rotation.x = reach + 0.38 * swat
       foot.rotation.z = -s * 0.137 * settle
       const contact = contacts[i]
       pawCenter.copy(arm.position).add(wrist).add(body.position).applyQuaternion(dog.quaternion)
-      contact.front.position.set(pawCenter.x, -0.036 - 0.075 * settle, 0.045)
+      contact.front.position.set(pawCenter.x + offset, -0.036 - 0.075 * settle, 0.045)
       contact.front.scale.x = 0.227 + 0.075 * settle
-      contact.front.visible = lifted < 0.32 && pose !== 'cheer'
+      contact.front.visible = step.lift * stroll < 0.06 && lifted < 0.32 && pose !== 'cheer'
       pawCenter.copy(hip.position).add(body.position).applyQuaternion(dog.quaternion)
-      contact.back.position.x = pawCenter.x + s * 0.068
+      contact.back.visible = itching < 0.1 && hind.lift * stroll < 0.06
+      contact.back.position.x = offset + pawCenter.x + s * 0.068
       contact.back.position.y = -0.004 + 0.032 * settle
     }
   }

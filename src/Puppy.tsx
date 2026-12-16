@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as T from 'three'
 import { makeShiba, type Pose } from './shiba'
 import portrait from '../art/kuro.png'
-import { gazeTarget } from './motion.mjs'
+import { gazeTarget, idleClock } from './motion.mjs'
 import { useKuro } from './store'
 import { petName } from '../desktop/state.mjs'
 
@@ -74,6 +74,7 @@ export function Puppy({
       if (box.width && box.height)
         look((e.clientX - box.left) / box.width - 0.5, (e.clientY - box.top) / box.height - 0.36)
     }
+    const habit = idleClock()
     const draw = () => {
       const now = performance.now()
       const current = state.current
@@ -83,12 +84,13 @@ export function Puppy({
         previous = current
         start = now
       }
+      const idle = habit(now / 1000, !document.hidden && current === 'idle' && !peaceful.current)
       if (!document.hidden) {
         const elapsed =
           current === 'play' && began.current
             ? Math.max(0, Date.now() - began.current)
             : now - start
-        animate(now / 1000, current, active ? x : 0, active ? y : 0, elapsed / 1000)
+        animate(now / 1000, current, active ? x : 0, active ? y : 0, elapsed / 1000, idle)
         renderer.render(scene, camera)
       }
       timer = window.setTimeout(
@@ -96,6 +98,7 @@ export function Puppy({
         document.hidden
           ? 500
           : (start > 0 && now - start < 1600) ||
+              idle ||
               active ||
               (current !== 'idle' && current !== 'sleep')
             ? 33
