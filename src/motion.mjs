@@ -48,3 +48,28 @@ export function steps(age, direction) {
   })
   return { x: (feet[0].x + feet[1].x) / 2, feet }
 }
+
+// Require a reversal on the head. A single pass on the way to a button is not a pat.
+export function strokes() {
+  let start, last, anchor, direction, turns
+  return (time, x, inside) => {
+    if (!inside || last === undefined || time - last > 550) {
+      start = time
+      anchor = x
+      direction = turns = 0
+      last = inside ? time : undefined
+      return
+    }
+    last = time
+    const delta = x - anchor
+    if (Math.abs(delta) < 0.09) return
+    anchor = x
+    if (direction && direction !== Math.sign(delta)) turns++
+    direction = Math.sign(delta)
+    if (turns >= 4 && time - start >= 1550) {
+      last = undefined
+      return 'belly'
+    }
+    if (turns) return 'pat'
+  }
+}

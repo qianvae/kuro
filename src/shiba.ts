@@ -5,7 +5,8 @@ import { coat, point, smooth, gauss as g, color, black, ivory, ginger } from './
 import { steps, type idleClock } from './motion.mjs'
 
 const sides = [-1, 1]
-export type Pose = 'idle' | 'pat' | 'hug' | 'sleep' | 'drag' | 'breathe' | 'cheer' | 'play'
+export type Pose =
+  'idle' | 'belly' | 'pat' | 'hug' | 'sleep' | 'drag' | 'breathe' | 'cheer' | 'play'
 function group(parent: T.Object3D, x = 0, y = 0, z = 0) {
   const g = new T.Group()
   parent.add(g)
@@ -479,6 +480,10 @@ export function makeShiba(scene: T.Scene) {
     ballTime = 0,
     wag = 0,
     breathPhase = 0
+  const headCenter = new T.Vector3()
+  const faceUp = new T.Quaternion()
+  const relaxed = new T.Quaternion().setFromEuler(new T.Euler(-0.36, 0.23, 1.15))
+  let rolling = 0
   const planted = steps(0, 1)
   let bow = 0,
     yawn = 0,
@@ -515,7 +520,9 @@ export function makeShiba(scene: T.Scene) {
       stroll *
       (smooth(walkAge, 0, 0.5) - 2 * smooth(walkAge, 2.1, 2.95) + smooth(walkAge, 4, 4.7))
     const bob = stroll * (gait.feet[0].lift + gait.feet[1].lift)
-    const happy = pose === 'pat' || pose === 'hug' || pose === 'cheer'
+    rolling = T.MathUtils.clamp(rolling + (pose === 'belly' ? dt : -dt) / 0.84, 0, 1)
+    const belly = smooth(rolling, 0, 1)
+    const happy = pose === 'belly' || pose === 'pat' || pose === 'hug' || pose === 'cheer'
     const active = pose === 'play'
     const breathing = pose === 'breathe'
     affection += (Number(happy) - affection) * ease
@@ -558,9 +565,16 @@ export function makeShiba(scene: T.Scene) {
         closed) *
       (1 - Math.exp(-dt * 11))
     const pounce = (1 - smooth(ball.air, 0, 0.62)) * chase
-    dog.rotation.y = -0.166 + yaw * 0.207 - 0.314 * settle + chase * 0.166
-    dog.position.x = offset
-    dog.position.y = held * 0.058 + (pose === 'cheer' ? 0.084 * Math.abs(Math.sin(t * 8)) : 0)
+    dog.rotation.order = 'YXZ'
+    dog.rotation.x = -1.43 * belly
+    dog.rotation.y = -0.166 + yaw * 0.207 - 0.314 * settle + chase * 0.166 + 1.245 * belly
+    dog.position.x = offset + 1.285 * belly
+    dog.position.z = 0.51 * belly
+    dog.position.y =
+      0.65 * belly -
+      0.12 * Math.sin(Math.PI * belly) +
+      held * 0.058 +
+      (pose === 'cheer' ? 0.084 * Math.abs(Math.sin(t * 8)) : 0)
     body.position.set(
       0,
       0.826 + inhale * 0.011 - 0.251 * settle - 0.065 * pounce - 0.17 * bow + 0.31 * bob,
@@ -593,6 +607,9 @@ export function makeShiba(scene: T.Scene) {
       affection * 0.117 * Math.sin(t * 5) -
       0.149 * pillow -
       0.185 * aim * chase
+    // Keep the face turned toward the viewer as the spine rolls back.
+    if (belly > 0)
+      head.quaternion.slerp(faceUp.copy(dog.quaternion).invert().multiply(relaxed), belly)
     head.position.set(
       0.148 * aim * chase - 0.025 * settle + 0.14 * turn + facing * scratch * 0.1,
       2.051 +
@@ -623,7 +640,7 @@ export function makeShiba(scene: T.Scene) {
       0.232 * settle
     tail.rotation.x = 0.163 * Math.sin(wag * 0.61) * (1 - sleep) - 0.165 * settle
     shadow.position.x = 0.035 + 0.058 * settle + offset
-    shadow.scale.x = 1 + 0.211 * settle
+    shadow.scale.x = 1 + 0.211 * settle + 0.4 * belly
     for (let i = 0; i < 2; i++) {
       const s = sides[i]
       const amount = Math.max(blink, closed)
@@ -651,7 +668,8 @@ export function makeShiba(scene: T.Scene) {
         hind = gait.feet[1 - i]
       const itching = s === facing ? scratch : 0
       const kick = s === facing ? rub : 0
-      hip.rotation.x = -2.02 * itching - 0.21 * kick
+      const pedal = Math.sin(t * 6 + i * Math.PI) * belly
+      hip.rotation.x = -0.58 * belly + 0.38 * pedal - 2.02 * itching - 0.21 * kick
       hip.position.set(
         s * (0.533 + 0.046 * settle + 0.25 * itching) + hind.x * stroll - offset,
         0.452 - body.position.y + hind.lift * stroll + 0.29 * itching + 0.089 * kick,
@@ -661,22 +679,23 @@ export function makeShiba(scene: T.Scene) {
       const swat = chase * (raise * 1.103 + tap * 0.553 + recoil * 0.457)
       const reach = 0.987 * settle + 0.83 * bow
       arm.rotation.order = 'XYZ'
-      arm.rotation.x = -reach - 1.81 * hug - 0.399 * held - swat * 0.826
+      arm.rotation.x =
+        -reach - 1.81 * hug - 0.399 * held - 0.93 * belly + 0.21 * pedal - swat * 0.826
       arm.rotation.z =
         s * (0.718 * hug + 0.24 * held + 0.133 * settle + 0.468 * swat) + step.x * stroll - offset
       // Solve the shoulder height from the wrist offset so a planted paw
       // stays at ground level as the spine rotates and the foreleg extends.
       wrist.copy(foot.position).applyQuaternion(arm.quaternion)
       const grounded = 0.115 - wrist.y
-      const lifted = Math.max(hug, held, Math.min(1, swat * 2))
+      const lifted = Math.max(hug, held, belly, Math.min(1, swat * 2))
       arm.position.set(
         s * (0.303 + 0.039 * settle),
-        T.MathUtils.lerp(grounded, 1.002 - 0.123 * chase, lifted) -
+        T.MathUtils.lerp(grounded, 1.002 - 0.123 * chase - 0.098 * belly, lifted) -
           body.position.y +
           step.lift * stroll,
         0.363 + 0.318 * settle + 0.12 * swat + 0.21 * bow,
       )
-      foot.rotation.x = reach + 0.38 * swat
+      foot.rotation.x = 0.62 * belly + reach + 0.38 * swat
       foot.rotation.z = -s * 0.137 * settle
       const contact = contacts[i]
       pawCenter.copy(arm.position).add(wrist).add(body.position).applyQuaternion(dog.quaternion)
@@ -684,9 +703,10 @@ export function makeShiba(scene: T.Scene) {
       contact.front.scale.x = 0.227 + 0.075 * settle
       contact.front.visible = step.lift * stroll < 0.06 && lifted < 0.32 && pose !== 'cheer'
       pawCenter.copy(hip.position).add(body.position).applyQuaternion(dog.quaternion)
-      contact.back.visible = itching < 0.1 && hind.lift * stroll < 0.06
+      contact.back.visible = belly < 0.1 && itching < 0.1 && hind.lift * stroll < 0.06
       contact.back.position.x = offset + pawCenter.x + s * 0.068
       contact.back.position.y = -0.004 + 0.032 * settle
     }
+    return head.getWorldPosition(headCenter)
   }
 }

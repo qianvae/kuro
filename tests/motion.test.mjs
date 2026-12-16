@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { gazeTarget, habits, idleClock, steps } from '../src/motion.mjs'
+import { gazeTarget, habits, idleClock, steps, strokes } from '../src/motion.mjs'
 
 test('gaze stays bounded, preserves direction on distant displays and centers at the eyes', () => {
   assert.deepEqual(gazeTarget(0, 0), { x: 0, y: 0 })
@@ -35,4 +35,27 @@ test('short walks stay within the canvas, plant one diagonal and end at home', (
     assert.equal(steps(2.25, dir).x, dir * 0.48)
     assert.equal(Math.abs(steps(4.8, dir).x), 0)
   }
+})
+
+test('a pass, jitter, a pause and leaving the head do not count as strokes', () => {
+  const move = strokes()
+  for (const [t, x, on] of [
+    [0, 0, true],
+    [50, 0.12, true],
+    [100, 0.27, true],
+    [200, 0.24, true],
+    [900, 0.04, true],
+    [920, 0.25, false],
+    [950, 0.12, true],
+    [990, 0.27, true],
+  ]) {
+    assert.equal(move(t, x, on), undefined)
+  }
+  assert.equal(move(1150, 0.1, true), 'pat')
+})
+
+test('repeated strokes unlock a single belly rub before resetting', () => {
+  const move = strokes()
+  const effects = Array.from({ length: 7 }, (_, i) => move(i * 320, i % 2 ? 0.2 : 0, true))
+  assert.deepEqual(effects, [undefined, undefined, 'pat', 'pat', 'pat', 'belly', undefined])
 })

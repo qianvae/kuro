@@ -2,21 +2,34 @@ import { useEffect, useRef, useState } from 'react'
 import * as T from 'three'
 import { makeShiba, type Pose } from './shiba'
 import portrait from '../art/kuro.png'
-import { gazeTarget, idleClock } from './motion.mjs'
+import { gazeTarget, idleClock, strokes } from './motion.mjs'
 import { useKuro } from './store'
 import { petName } from '../desktop/state.mjs'
+
+const centers = new WeakMap<HTMLCanvasElement, T.Vector3>()
+
+export function nearHead(el: HTMLCanvasElement | null, dx: number, dy: number) {
+  const center = el && centers.get(el)
+  if (!center) return Math.abs(dx) < 0.26 && dy > 0.05 && dy < 0.55
+  const x = dx - center.x / 2
+  const y = dy - (1 - center.y) / 2
+  return Math.hypot(x / 0.27, y / 0.23) < 1 || (Math.abs(x) < 0.21 && y > -0.32 && y < -0.1)
+}
 
 export function Puppy({
   pose,
   onPat,
+  onStroke,
   floating = false,
   since,
 }: {
   pose: Pose
   onPat: () => void
+  onStroke: (pose: 'pat' | 'belly') => void
   floating?: boolean
   since?: number
 }) {
+  const stroke = useRef(strokes())
   const canvas = useRef<HTMLCanvasElement>(null)
   const [unsupported, setUnsupported] = useState(false)
   const { quiet } = useKuro()
@@ -90,8 +103,16 @@ export function Puppy({
           current === 'play' && began.current
             ? Math.max(0, Date.now() - began.current)
             : now - start
-        animate(now / 1000, current, active ? x : 0, active ? y : 0, elapsed / 1000, idle)
+        const center = animate(
+          now / 1000,
+          current,
+          active ? x : 0,
+          active ? y : 0,
+          elapsed / 1000,
+          idle,
+        )
         renderer.render(scene, camera)
+        centers.set(el, center.project(camera))
       }
       timer = window.setTimeout(
         draw,
@@ -130,10 +151,19 @@ export function Puppy({
       aria-label={
         pose === 'play' ? '再抛一次' : pose === 'sleep' ? '叫醒' + petName : '摸摸' + petName
       }
+      onPointerMove={(e) => {
+        const box = e.currentTarget.getBoundingClientRect()
+        const x = (e.clientX - box.left) / box.width - 0.5
+        const y = (e.clientY - box.top) / box.height
+        const available = !quiet && !e.buttons && (pose === 'idle' || pose === 'pat')
+        const response = stroke.current(e.timeStamp, x, available && nearHead(canvas.current, x, y))
+        if (response) onStroke(response)
+      }}
+      onPointerLeave={(e) => stroke.current(e.timeStamp, 0, false)}
       onClick={floating ? undefined : onPat}
     >
       {unsupported ? <img src={portrait} alt={petName} /> : <canvas ref={canvas} />}
-      {['pat', 'hug', 'cheer'].includes(pose) && (
+      {['pat', 'belly', 'hug', 'cheer'].includes(pose) && (
         <span className="hearts" aria-hidden>
           ♥
         </span>

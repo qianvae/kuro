@@ -43,7 +43,7 @@ import { Inbox, MailTip, useUnread } from './Inbox'
 import { chime } from './chime'
 import { defaultVolume, petName } from '../desktop/state.mjs'
 import { parseTask } from './taskText.mjs'
-import { Puppy } from './Puppy'
+import { Puppy, nearHead } from './Puppy'
 import { type Pose } from './shiba'
 import portrait from '../art/kuro.png'
 import './style.css'
@@ -107,7 +107,10 @@ function usePose() {
     else if (mode === 'play') choose('play')
     else play('pat')
   }
-  return { pose: action ?? mode, mode, play, touch, choose, since: activity?.since }
+  function stroke(reaction: 'pat' | 'belly') {
+    play(reaction, reaction === 'belly' ? 3600 : 1800)
+  }
+  return { pose: action ?? mode, mode, play, touch, stroke, choose, since: activity?.since }
 }
 function Alert() {
   const { alerts, volume } = useKuro()
@@ -143,7 +146,7 @@ function Alert() {
 function Floating() {
   const { size, alerts, quiet } = useKuro()
   const unread = useUnread()
-  const { pose, play, touch, since } = usePose()
+  const { pose, play, touch, stroke, since } = usePose()
   const [tip, showTip] = useState(true)
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   useEffect(() => {
@@ -159,9 +162,9 @@ function Floating() {
         dy = (e.clientY - dog.top) / dog.height
       const inside =
         !!document.elementFromPoint(e.clientX, e.clientY)?.closest('aside') ||
-        (Math.abs(dx + (down ? 0.08 : 0)) < 0.28 &&
-          dy > (down ? 0.313 : 0.041) &&
-          dy < (down ? 0.91 : 0.61)) ||
+        nearHead(puppy.querySelector('canvas'), dx, dy) ||
+        (down && Math.abs(dx + 0.08) < 0.28 && dy > 0.32 && dy < 0.91) ||
+        (puppy.classList.contains('belly') && Math.abs(dx) < 0.42 && dy > 0.49 && dy < 0.94) ||
         (Math.abs(dx - 0.066) < 0.342 && dy > 0.594 && dy < 0.953) ||
         (playing && Math.abs(dx) < 0.428 && dy > 0.23 && dy < 0.956)
       if (hit !== inside) {
@@ -217,7 +220,7 @@ function Floating() {
         onPointerUp={() => end()}
         onPointerCancel={() => end(true)}
       >
-        <Puppy floating pose={pose} since={since} onPat={touch} />
+        <Puppy floating pose={pose} since={since} onPat={touch} onStroke={stroke} />
       </div>
     </div>
   )
@@ -672,7 +675,7 @@ function Panel() {
     return () => clearTimeout(timer)
   }, [confirmation])
   const [now, clock] = useState(new Date())
-  const { pose, play, mode, choose, touch, since } = usePose()
+  const { pose, play, mode, choose, touch, stroke, since } = usePose()
   const [seconds, count] = useState(0)
   const { quiet } = useKuro()
   const h = now.getHours()
@@ -772,17 +775,19 @@ function Panel() {
                   ? '跟着我的节奏  ·  还剩 ' + Math.max(0, 56 - seconds) + ' 秒'
                   : pose === 'hug'
                     ? '给你一个大大的拥抱，辛苦啦。'
-                    : pose === 'pat'
-                      ? '嘿嘿，最喜欢你摸我的头了！'
-                      : pose === 'cheer'
-                        ? '又完成一件事，真棒！'
-                        : pose === 'sleep'
-                          ? '呼噜呼噜……摸摸头就能叫醒我。'
-                          : pose === 'play'
-                            ? '接住啦！点我再抛一次吧。'
-                            : quiet
-                              ? '我就在这里，安静地陪着你。'
-                              : '我是' + petName + '，今天也陪着你。'}
+                    : pose === 'belly'
+                      ? '肚皮也给你摸摸～'
+                      : pose === 'pat'
+                        ? '嘿嘿，最喜欢你摸我的头了！'
+                        : pose === 'cheer'
+                          ? '又完成一件事，真棒！'
+                          : pose === 'sleep'
+                            ? '呼噜呼噜……摸摸头就能叫醒我。'
+                            : pose === 'play'
+                              ? '接住啦！点我再抛一次吧。'
+                              : quiet
+                                ? '我就在这里，安静地陪着你。'
+                                : '我是' + petName + '，今天也陪着你。'}
               </p>
               <div className="actions">
                 <button className="dark" onClick={hug}>
@@ -817,7 +822,7 @@ function Panel() {
                 </button>
               </div>
             </div>
-            <Puppy pose={pose} since={since} onPat={touch} />
+            <Puppy pose={pose} since={since} onPat={touch} onStroke={stroke} />
           </div>
         )}
         <div className="grid">

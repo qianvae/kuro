@@ -94,6 +94,21 @@ try {
   await home.locator('.envelope.jobs').waitFor()
   assert.equal(await home.locator('.envelope i').count(), 0)
   await click('小窝')
+  // Only reversals over the head count, without holding down the drag button.
+  const dog = await pet.locator('.puppy').boundingBox()
+  const pass = (fraction) =>
+    pet.mouse.move(dog.x + dog.width * fraction, dog.y + dog.height * 0.31, { steps: 4 })
+  await pass(0.39)
+  await pass(0.61)
+  await pass(0.39)
+  await pet.locator('.pat').waitFor()
+  for (let i = 0; i < 8; i++) {
+    await pet.waitForTimeout(225)
+    await pass(i % 2 ? 0.39 : 0.61)
+  }
+  await pet.locator('.belly').waitFor()
+  await pet.waitForTimeout(1000)
+  await pet.screenshot({ path: '/private/tmp/kuro-belly.png', omitBackground: true })
   await pet.locator('.puppy').click()
   await pet.locator('.pat').waitFor()
   const both = async (pose) =>
