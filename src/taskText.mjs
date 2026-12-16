@@ -1,5 +1,7 @@
-// Parse just one local reminder. Keep the original input available for manual entry.
+// 中文单次任务解析器。依次提取日期、时刻、相对间隔，再校验冲突并还原任务标题。
+// 它只给表单提供建议。是否采用建议、何时保存由 main.tsx 的 NewTask 决定。
 const digits = '零一二三四五六七八九'
+// 先替换逐位数字，再处理“十”的省略写法，如“十五”和“二十”。无法识别的组合返回 NaN 供后续校验。
 function number(text = '0') {
   const value = text.replace(/[〇零一二两三四五六七八九]/g, (c) =>
     c === '两' ? '2' : c === '〇' ? '0' : String(digits.indexOf(c)),
@@ -10,6 +12,7 @@ function number(text = '0') {
   return Number(tens || 1) * 10 + Number(ones || 0)
 }
 const num = '[0-9零〇一二两三四五六七八九十]+'
+// 三组正则分别回答“哪天”“几点”“多久之后”。用命名捕获组保留语义，后续代码可以按 weekday、hour 等字段读取。
 const datePattern = new RegExp(
   `(?:(?<year>\\d{4})年)?(?<month>${num})月(?<day>${num})[日号]|` +
     String.raw`(?<![\d/-])(?:(?<isoYear>\d{4})[-/])?(?<isoMonth>\d{1,2})[-/](?<isoDay>\d{1,2})(?![\d/-])|` +
@@ -18,6 +21,7 @@ const datePattern = new RegExp(
     '(?<relative>大后天|后天|今天|明天|今日|明日|今早|今晚|明早|明晚)',
   'g',
 )
+// 时段单独出现时使用默认小时。有明确数字时，再根据“下午”等词把它换算成 24 小时制。
 const hours = {
   凌晨: 1,
   清晨: 7,
@@ -55,6 +59,7 @@ function cleanup(text) {
     .trim()
 }
 
+// 匹配位置以原字符串为准。从右向左移除，较早的下标就不会因为后文已被删除而变化。
 function remove(text, matches) {
   let result = text
   for (const m of [...matches].sort((a, b) => b.index - a.index)) {
@@ -73,6 +78,7 @@ function delayMs(m) {
   return number(amount) * (unit.startsWith('秒') ? 1000 : 60000)
 }
 
+// 只修改作为候选值传入的 date，保留 today 用于比较。按日历加天数，跨月时由 Date 处理进位。
 function calendar(date, groups, today) {
   if (groups.relative) {
     const offset =
@@ -88,6 +94,7 @@ function calendar(date, groups, today) {
     date.setDate(today.getDate() + number(groups.inDays))
   } else if (groups.weekday) {
     const weekday = '日天'.includes(groups.weekday) ? 7 : number(groups.weekday)
+    // getDay 把周日记作 0，这里统一成周一到周日的 1～7。裸写“周五”取下一次，写“本周五”则固定本周。
     let delta = weekday - (today.getDay() || 7)
     if (groups.week === '下') delta += 7
     else if (groups.week === '下下') delta += 14
@@ -100,11 +107,14 @@ function calendar(date, groups, today) {
     date.setFullYear(year ? Number(year) : today.getFullYear(), month, day)
     if (!year && date < today && (month !== today.getMonth() || day !== today.getDate()))
       date.setFullYear(today.getFullYear() + 1, month, day)
+    // Date 会自动把 2 月 30 日滚到 3 月。回读月、日才能发现用户输入了不存在的日期。
     if (date.getMonth() !== month || date.getDate() !== day) return false
   }
   return Number.isFinite(date.getTime()) && date.getFullYear() <= 9999
 }
 
+// 返回值中 due 是建议的绝对时间戳，delay 是相对间隔，单位均为毫秒。issue 非空时保留原文供修改。
+// 可显式传入 now，让“明天”“下周”等测试不依赖运行当天。
 export function parseTask(input, now = Date.now()) {
   const raw = input.trim()
   const plain = { title: raw, due: 0, delay: 0, issue: '' }
@@ -116,7 +126,7 @@ export function parseTask(input, now = Date.now()) {
     if (m.groups.isoMonth && !m.groups.isoYear && /^[页个件岁次人元折章]/.test(rest)) return false
     return !rest.startsWith('的')
   })
-  // The weekday in “周五9点” must not become part of the hour.
+  // 用等长占位符遮住日期。“周五9点”变为“##9点”，避免“五”被当成小时的一部分，同时保留原下标。
   let clockText = text
   for (const m of days) {
     clockText =
@@ -133,6 +143,7 @@ export function parseTask(input, now = Date.now()) {
       return false
     return true
   })
+  // 重复提醒、提前量和多个候选时间都无法无损地表示为一个到期时刻。返回提示，让用户手动消除歧义。
   if (/每(?:天|日|晚|早|周|个?星期|月|隔|个?工作日)|工作日|周一至周五/.test(text))
     return warn('暂不支持重复提醒，请指定一次提醒时间。')
   if (!days.length && !clocks.length && !delays.length) {
@@ -170,6 +181,7 @@ export function parseTask(input, now = Date.now()) {
         ? 45
         : number(clock?.colon || clock?.minute)
   if (!(hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59)) return warn('请检查小时和分钟。')
+  // “今晚十二点”落在次日零点，“今天凌晨十二点”落在当天零点。先记下跨日意图，再统一换算小时。
   const midnight = hour === 12 && ['晚上', '夜里'].includes(part)
   if (
     part &&

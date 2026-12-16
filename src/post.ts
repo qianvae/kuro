@@ -1,7 +1,10 @@
+/**
+ * 送信道具。调用 post 时创建贴图和网格，返回的函数只更新可见性、缩放和摆动角度。
+ * 道具类型由收件箱的 jobs 和 news 决定，未读红点由独立的 unread 控制。
+ */
 import * as T from 'three'
 
-// Print the two designs once onto bowed, two-sided sheets. Coordinates in the
-// texture are fixed so the masthead and the seal stay readable at desktop size.
+// 用离屏画布绘制封蜡、报头和栏线，再转成纹理。画面只表达报告类型，真实内容留给阅读页。
 function print(news: boolean) {
   const canvas = document.createElement('canvas')
   canvas.width = 640
@@ -96,6 +99,7 @@ function print(news: boolean) {
   return map
 }
 
+// 平面网格原点在中心。把上沿移到 y = 0，再让两角稍微后卷，就能绕咬住的上沿摆动。
 function sheet(news: boolean) {
   const material = new T.MeshBasicMaterial({ map: print(news), side: T.DoubleSide })
   const geometry = new T.PlaneGeometry(1, 1, 32, 8)
@@ -125,6 +129,7 @@ function sheet(news: boolean) {
 }
 
 export function post(head: T.Group, tag: T.Group, biteDepth: number) {
+  // 把咬合点挂在头上、红点挂在吊牌上。继承各自父节点的变换，省去每帧手动同步世界坐标。
   const bite = new T.Group()
   bite.position.set(0, -0.36, biteDepth)
   head.add(bite)

@@ -1,3 +1,4 @@
+/* 小窝和透明桌宠共用样式。先定义颜色和按钮等基础规则，再按导航、主视觉、卡片、气泡和收件箱分区。 */
 * {
   box-sizing: border-box;
 }
@@ -84,6 +85,7 @@ header {
   -webkit-app-region: drag;
   gap: 10px;
 }
+/* 给 macOS 原生窗口按钮留出空间。标题栏可拖动，交互按钮要通过 no-drag 单独排除。 */
 header.mac {
   padding-left: 100px;
 }
@@ -229,6 +231,7 @@ h1 svg {
 .light svg {
   color: #598574;
 }
+/* 按钮负责接收手势，canvas 负责绘制。禁用浏览器默认触摸手势，避免与桌宠拖动冲突。 */
 .puppy {
   position: relative;
   cursor: grab;
@@ -620,6 +623,7 @@ input[type='range'] {
 .task-saved button {
   color: var(--yellow);
 }
+/* 同一个提醒组件在小窝固定显示在右上角，悬浮窗口则在下方的 .floating 规则中恢复到正常布局。 */
 .alert,
 .floating small {
   position: fixed;
@@ -657,6 +661,7 @@ input[type='range'] {
 .alert button + button {
   background: #f4f1eb;
 }
+/* 窗口高度等于狗的尺寸加上气泡预留区。内容向底部对齐，气泡出现和消失都不改变狗脚的位置。 */
 .floating {
   display: flex;
   flex-direction: column;

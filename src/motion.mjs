@@ -1,5 +1,8 @@
-// Distances are measured from the eyes in multiples of the canvas size.
-// A common divisor keeps distant, nearly horizontal targets near the horizon.
+/**
+ * 不依赖 DOM 或 Three.js 的动作计算。每只狗各自创建计时、手势和摆动函数，闭包保存上一帧的少量状态。
+ * idleClock、steps 和 suspension 用秒，strokes 接收浏览器指针事件的毫秒时间戳。
+ */
+// 以眼睛为原点，距离按画布大小归一化。两个轴共用同一个分母，远处目标仍保留方向，近处的 0.31 项能缓和转头幅度。
 export function gazeTarget(dx, dy) {
   const distance = Math.hypot(0.31, dx, dy)
   return { x: dx / distance, y: dy / distance }
@@ -7,7 +10,7 @@ export function gazeTarget(dx, dy) {
 
 export const habits = ['stretch', 'walk', 'yawn', 'scratch']
 
-// The local idle clock is disposable. No missed actions are queued across sleep.
+// 闲时动作只服务当前画面。交互打断或帧间隔过长时重新等待，避免电脑唤醒后连续补演。
 export function idleClock(random = Math.random) {
   let next = 9
   let index = 0
@@ -27,13 +30,13 @@ export function idleClock(random = Math.random) {
   }
 }
 
+// 把指定时间段映射到 0～1，首尾斜率为零，让迈步起止更柔和。
 export function ramp(t, start, end) {
   const v = Math.max(0, Math.min(1, (t - start) / (end - start)))
   return v * v * (3 - 2 * v)
 }
 
-// Each pair of diagonal paws moves only during its swing phase.
-// Four beats out, a sniff, then four beats back to the same footprint.
+// 两组对角爪轮流迈步，四拍走出去，停下来闻一闻，再四拍回到原点。身体取两组爪子横向位移的平均值。
 export function steps(age, direction) {
   const beats = (start) => 4 * ramp(age, start, start + 1.65)
   const out = beats(0.26)
@@ -49,7 +52,7 @@ export function steps(age, direction) {
   return { x: (feet[0].x + feet[1].x) / 2, feet }
 }
 
-// Require a reversal on the head. A single pass on the way to a button is not a pat.
+// 先累计足够的横向位移，再要求往返换向。这样光标单次路过或轻微抖动不会误触摸头。
 export function strokes() {
   let start, last, anchor, direction, turns
   return (time, x, inside) => {
@@ -74,8 +77,7 @@ export function strokes() {
   }
 }
 
-// A damped pendulum follows the hand. On release the lift drops under gravity,
-// followed by a short compression/rebound at the paws.
+// 用带阻尼的弹簧近似悬挂摆动。拖动速度改变目标角度，负号让身体稍微落后于手，松手后按下落和缓冲两段计算。
 export function suspension() {
   let angle = 0,
     velocity = 0,
@@ -84,6 +86,7 @@ export function suspension() {
     peak = 0
   return (dt, held, speed) => {
     const target = held ? -Math.tanh(speed / 950) * 0.19 : 0
+    // 把较长帧拆成最长 1/120 秒的子步，避免一次更新过大导致角速度振荡发散。
     for (let remaining = dt; remaining > 0; remaining -= 1 / 120) {
       const step = Math.min(remaining, 1 / 120)
       velocity += ((target - angle) * 155 - velocity * 15) * step

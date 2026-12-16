@@ -1,3 +1,8 @@
+/**
+ * 大壮的模型和骨架动画。前半段是零件工厂，第一次读建议先跳到 makeShiba 查看父子关系，再按部位回看。
+ * 局部坐标里 X 向右、Y 向上、Z 朝向正面，长度用场景单位，旋转用弧度。左右部件用 s = -1 或 1 镜像生成。
+ * makeShiba 返回的函数每帧调整已有节点，表情、关节、道具和阴影共享这一帧的动作进度。
+ */
 import { post } from './post'
 import { makeBall } from './ball'
 import * as T from 'three'
@@ -6,6 +11,7 @@ import { coat, point, smooth, gauss as g, color, black, ivory, ginger } from './
 import { steps, suspension, type idleClock } from './motion.mjs'
 
 const sides = [-1, 1]
+// 窗口选出的主要姿势。闲时的伸懒腰等小动作独立由 habit 描述，消息道具复用收件箱的 jobs 和 news 类型。
 export type Pose =
   | 'jobs'
   | 'news'
@@ -19,6 +25,7 @@ export type Pose =
   | 'cheer'
   | 'notice'
   | 'play'
+// 子节点使用父节点的局部坐标。把组放到肩关节再把前腿挂到组下，旋转组就能让整条腿绕肩摆动。
 function group(parent: T.Object3D, x = 0, y = 0, z = 0) {
   const g = new T.Group()
   parent.add(g)
@@ -58,8 +65,8 @@ function arc(parent: T.Object3D, color: string, points: number[][], size: number
   return shape(parent, new T.TubeGeometry(path, 32, size, 10, false), color, 0, 0, 0)
 }
 
-// The muzzle is a relief in the skull surface. Use its depth for lips,
-// whisker roots and nostrils so they stay attached as the head turns.
+// 先把头近似为椭球，再用 relief 给眼窝减深度、给口鼻加深度。front 复用正面的曲面公式，
+// 嘴唇、胡须和叼信的支点都用它确定 Z 坐标，调整脸型时能一起跟随。
 const smile = (x: number) =>
   -0.329 - 0.051 * g(Math.abs(x) - 0.141, 0.124) + 0.013 * smooth(Math.abs(x), 0.21, 0.36)
 const cheekWidth = (y: number) => 0.865 * (1 - 0.052 * y + 0.073 * g(y + 0.24, 0.305))
@@ -77,6 +84,7 @@ function front(x: number, y: number) {
   const u = x / cheekWidth(v)
   return 0.752 * Math.sqrt(Math.max(0, 1 - v * v - u * u)) + relief(x, y)
 }
+// 毛色由多个连续权重混合。取 X 的绝对值得到对称花纹，frontMask 限制眉毛和眼圈只画在脸的正面。
 function facePaint(x: number, y: number, z: number) {
   const u = Math.abs(x)
   const frontMask = smooth(z, 0.03, 0.56)
@@ -90,15 +98,17 @@ function facePaint(x: number, y: number, z: number) {
   f.lerp(color('#edc494'), smooth(edge, -0.04, 0.057))
   f.lerp(color(ivory), smooth(edge, 0.006, 0.108))
   f.multiplyScalar(1 - 0.84 * eye)
-  // Warm shadows where the ears, chin and nose occlude the coat.
+  // 在耳根、下颌和鼻子下方预先压暗颜色，以较低成本表现局部遮挡。
   f.multiplyScalar(1 - 0.52 * g(u - 0.695, 0.28) * g(y - 0.699, 0.24))
   f.multiplyScalar(1 - 0.52 * g(u, 0.22) * g(y + 0.292, 0.155) * frontMask)
   f.multiplyScalar(1 - 0.75 * g(y + 0.499, 0.067) * g(u, 0.36) * frontMask)
-  // Let the projecting muzzle cast a soft shadow into the ruff.
+  // 在围脖上留一层柔和的口鼻投影。
   f.multiplyScalar(1 - 0.18 * g(y + 0.595, 0.157) * g(u, 0.41) * frontMask)
   f.multiplyScalar(1 - 0.2 * smooth(-y, 0.72, 0.99))
   return f
 }
+// 用头部读懂 coat 的三个回调。surface 决定外形，pigment 决定颜色，comb 决定毛流和毛长。
+// 嘴唇和眼周的毛要短，否则会穿过眼睛或盖住笑容。
 function skull(head: T.Group) {
   coat(head, {
     detail: 152,
@@ -160,7 +170,7 @@ function addEye(head: T.Group, s: number) {
   root.rotation.y = s * 0.36
   root.rotation.z = s * 0.08
   const eye = group(root)
-  // Rounded almond-shaped cornea, darker upper lid and graduated brown iris.
+  // 压低眼球两端形成杏仁轮廓，按顶点位置混合虹膜和眼睑颜色。眨眼时再缩小眼球并切换到闭眼线。
   const geo = new T.SphereGeometry(1, 52, 36)
   const pos = geo.attributes.position
   const colors = []
@@ -198,7 +208,8 @@ function addEye(head: T.Group, s: number) {
   return { eye, lid }
 }
 function muzzle(head: T.Group) {
-  // Mouth corners sweep back along the sides of the muzzle.
+  // 同一组顶点分别计算微笑、闭嘴和张嘴三个位置。后面通过 morphTargetInfluences 混合，
+  // 这样打哈欠时嘴角仍贴合脸部，叼信时也可以平滑收回舌头。
 
   const lip = new T.PlaneGeometry(1, 1, 60, 12)
   const positions = lip.attributes.position
@@ -286,6 +297,7 @@ function muzzle(head: T.Group) {
     tongue.position.z = front(0, -0.401) + 0.021 - 0.1 * retracted - 0.17 * yawn
   }
 }
+// 用一条样条曲线定义卷尾中心线。沿曲线取点和切线，再展开横截面，让毛流沿尾巴方向生长。
 function addTail(body: T.Group) {
   const tail = group(body, 0.34, -0.561, -0.401)
   const path = new T.CatmullRomCurve3([
@@ -403,7 +415,7 @@ function torso(dog: T.Group) {
       const mask =
         z - 0.616 - 0.32 * Math.abs(x) + 0.078 * g(y - 0.36, 0.31) - 0.142 * g(y + 0.14, 0.22)
       const c = color(black).lerp(color('#d4aa78'), smooth(mask, -0.053, 0.034))
-      // White bib tapering to a V between the front legs.
+      // 把胸前的白毛收成 V 形，在两条前腿之间留出深色边界。
       const bib = smooth(y + 0.357 - 0.61 * Math.abs(x), -0.078, 0.091)
       c.lerp(color(ivory), smooth(mask, -0.004, 0.101))
       c.lerp(color(black), 1 - bib)
@@ -430,7 +442,7 @@ function torso(dog: T.Group) {
   loop.rotation.y = 0.3
   oval(tag, '#bc711d', 0, -0.047, 0.008, 0.098, 0.098, 0.024, 0.62)
   oval(tag, '#f6b644', 0, -0.047, 0.027, 0.084, 0.084, 0.013, 0.53)
-  // Embossed paw on the brass medallion.
+  // 用一个掌垫和四颗小椭球拼出吊牌上的立体爪印。
   const emboss = '#af5b17'
   oval(tag, emboss, 0, -0.063, 0.041, 0.036, 0.025, 0.005)
   for (const s of sides) {
@@ -442,6 +454,8 @@ function torso(dog: T.Group) {
   return { body, chest, tag, tail, paws }
 }
 
+// 每个场景只调用一次。身体和头同属 dog，爪子跟随身体，眼睛、耳朵和信件跟随头。
+// 地面阴影与球留在场景下，狗抬起或转圈时，它们仍能独立运动。
 export function makeShiba(scene: T.Scene) {
   const dog = group(scene)
   const { body, chest, tag, tail, paws } = torso(dog)
@@ -463,7 +477,7 @@ export function makeShiba(scene: T.Scene) {
   )
   shadow.position.set(0.035, -0.043, -0.15)
   scene.add(shadow)
-  // Small contact shadows under the paws, softened into the wider body shadow.
+  // 大阴影表示身体离地面的整体关系，小阴影跟随各只爪子，抬爪时单独隐藏。
   const contacts = sides.map((s) => {
     const front = shadow.clone(),
       back = shadow.clone()
@@ -516,10 +530,13 @@ export function makeShiba(scene: T.Scene) {
     speed = 0,
     unread = false,
   ) => {
+    // t、elapsed 和 dt 的单位都是秒，分别表示页面计时、当前动作进度和帧间隔。
+    // 限制单步跨度，避免窗口长时间隐藏后，一帧就把所有弹簧和姿势过渡推进很远。
     const dt = Math.min(Math.max(0, t - last), 0.15)
     last = t
+    // 指数缓动每帧消除一部分剩余误差。系数依赖 dt，所以降帧后仍能在近似相同的时间内接近目标。
     const ease = 1 - Math.exp(-dt * 8)
-    // Fade interrupted movements back to neutral without snapping the skeleton.
+    // 动作被打断时，把相应权重逐步降到 0，下一帧不必从完整伸展突然跳回坐姿。
     const age = habit?.age ?? 0
     const amount = smooth(age, 0.15, 1.35) * (1 - smooth(age, 3.05, 4.45))
     if (habit) facing = habit.direction
@@ -542,7 +559,7 @@ export function makeShiba(scene: T.Scene) {
     const delivering = pose === 'news' || pose === 'jobs'
     if (delivering) parcel = pose
     mail += (Number(delivering) - mail) * ease
-    // Three short bounds toward the viewer, then settle with the paper held by its fold.
+    // 送信前段用交替抬爪、起伏和缩放模拟靠近，落定后只保留嘴里的信和摇尾。窗口的实际位置不变。
     const run = delivering ? smooth(elapsed, 0.04, 0.25) * (1 - smooth(elapsed, 1.16, 1.65)) : 0
     const notice =
       pose === 'notice' ? smooth(elapsed, 0, 0.28) * (1 - smooth(elapsed, 1.56, 2.1)) : 0
@@ -557,7 +574,7 @@ export function makeShiba(scene: T.Scene) {
     hug += (Number(pose === 'hug') - hug) * ease
     const { lift: held, angle, cushion } = swing(dt, pose === 'drag', speed)
     const sway = (angle + 0.037 * held * Math.sin(t * 4.6)) * (1 - belly)
-    // Set the paws down before resting the chin. Reverse the same path on waking.
+    // 共用休息进度 rest，但把前爪和下巴的过渡区间错开。先放爪再枕上去，起身时自然按反方向执行。
     rest = T.MathUtils.clamp(rest + (pose === 'sleep' ? dt / 1.26 : -dt / 0.81), 0, 1)
     const settle = smooth(rest, 0, 0.81)
     const pillow = smooth(rest, 0.23, 1)
@@ -568,6 +585,7 @@ export function makeShiba(scene: T.Scene) {
     const ball = showBall(ballTime, play * (1 - sleep))
     const chase = play * (1 - sleep)
     const aim = T.MathUtils.clamp(ball.x, -1, 1)
+    // 几种强动作会压低鼠标的影响。玩球时视线改追球，用不同的响应速度让眼睛先动、脖子再跟上。
     const attention =
       (1 - sleep) * (1 - play) * (1 - affection) * (1 - Math.max(stroll, bow, scratch, yawn))
     const eyeEase = 1 - Math.exp(-dt * 24)
@@ -657,7 +675,7 @@ export function makeShiba(scene: T.Scene) {
       affection * 0.117 * Math.sin(t * 5) -
       0.149 * pillow -
       0.185 * aim * chase
-    // Keep the face turned toward the viewer as the spine rolls back.
+    // 翻身时先用躯干旋转的逆变换，把期望的朝向换成头部局部旋转，再用球面插值平滑过渡。
     if (belly > 0)
       head.quaternion.slerp(faceUp.copy(dog.quaternion).invert().multiply(relaxed), belly)
     head.position.set(
@@ -689,7 +707,7 @@ export function makeShiba(scene: T.Scene) {
     wag += dt * (6.15 + 5.4 * notice + 4.6 * mail + 6 * affection + 5.85 * chase)
     tail.position.set(0.34 - 0.061 * settle, -0.561 + 0.263 * settle, -0.401 - 0.154 * settle)
     tail.position.y += 0.47 * bow
-    // Curl the tail behind the haunch as the dog steps toward the right edge.
+    // 向画面右侧迈步时把尾巴转到身后，避免超出正交相机的取景范围。
     tail.rotation.y = 1.93 * Math.max(0, offset) + 2.45 * Math.max(0, sway)
     tail.rotation.z =
       0.011 +
@@ -776,8 +794,8 @@ export function makeShiba(scene: T.Scene) {
             0.468 * swat) +
         step.x * stroll -
         offset
-      // Solve the shoulder height from the wrist offset so a planted paw
-      // stays at ground level as the spine rotates and the foreleg extends.
+      // 先旋转腕部相对于肩膀的向量，再用目标离地高度减去向量的 Y 分量，反推肩高。
+      // 这是一种简单的反向求解。伸腿时脚掌可以贴地，抬爪时再混合到自由摆动的肩高。
       wrist.copy(foot.position).applyQuaternion(arm.quaternion)
       const grounded = 0.115 - wrist.y
       const lifted = Math.max(wave, hug, held, belly, Math.min(1, swat * 2))

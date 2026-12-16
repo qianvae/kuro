@@ -1,3 +1,7 @@
+/**
+ * 程序化毛发。先把球面变为目标部位，再按变形后的表面积分配毛根，最后把每根毛写成细长三角形。
+ * 这里的计算发生在建模阶段。运行中整组几何体跟随骨架移动，避免每帧重复采样。
+ */
 import * as T from 'three'
 
 export const point = (x: number, y: number, z: number) => new T.Vector3(x, y, z)
@@ -11,14 +15,14 @@ export const black = '#19191d',
 type Fur = {
   surface: (x: number, y: number, z: number) => T.Vector3
   pigment: (x: number, y: number, z: number) => T.Color
-  // The length of the comb vector controls how long the hair grows.
+  // 向量方向决定毛往哪里梳，向量长度决定基础毛长。
   comb: (x: number, y: number, z: number) => T.Vector3
   density: number
   detail?: number
 }
 
-// Soft diffuse scattering with a warm backlight. Both the skin and the
-// strands use the same normal field so the groom doesn't glitter as it moves.
+// 皮肤和毛发使用相近的表面法线做柔和的漫反射和轮廓光，减少细毛转动时闪烁。
+// 着色器中 soft 分支会压缩白毛高光，让亮处仍看得见毛束层次。
 function material() {
   return new T.ShaderMaterial({
     vertexColors: true,
@@ -51,11 +55,11 @@ function material() {
   })
 }
 
-// Sample the deformed surface by area so ears, neck and toes can share a groom.
-// All the fibres live in a static vertex buffer, never rebuilt on animation frames.
+// density 控制尝试生成的毛根数。后面会跳过法线明显朝后或毛长很短的采样点，所以实际毛发数量通常更少。
 export function coat(parent: T.Object3D, { surface, pigment, comb, density, detail = 48 }: Fur) {
   const mesh = new T.SphereGeometry(1, detail, Math.ceil(detail * 0.68))
   const pos = mesh.attributes.position
+  // 保存原始球面上的三维坐标。变形后仍用同一套坐标求毛色和毛流，花纹才能和皮肤一致。
   const uvw = pos.clone()
   const tint = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
   const mat = material()
@@ -73,9 +77,12 @@ export function coat(parent: T.Object3D, { surface, pigment, comb, density, deta
   parent.add(new T.Mesh(mesh, mat))
   const normal = mesh.attributes.normal
   const indices = mesh.index!.array
+  // 三角形两条边的叉积长度等于面积的两倍。采样只比较相对权重，公因子 2 可以直接保留。
+  // cdf 依次累加面积，越大的面覆盖的数值区间越宽，分到的毛根越多。
   const cdf = new Float32Array(indices.length / 3)
   let total = 0,
     seed = 17947
+  // 固定随机种子让同一个部位每次重建时有相同的毛发分布，方便对比修改前后的效果。
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   const a = point(0, 0, 0),
     b = a.clone(),
@@ -97,11 +104,14 @@ export function coat(parent: T.Object3D, { surface, pigment, comb, density, deta
   let face = 0,
     offset = 0
   for (let i = 0; i < density; i++) {
+    // 把总面积分成等份，每份随机取一点。采样值始终递增，所以 face 游标只需向前扫描一次。
     const area = (total * (i + rnd())) / density
     while (face < cdf.length - 1 && cdf[face] < area) face++
     const ia = indices[face * 3],
       ib = indices[face * 3 + 1],
       ic = indices[face * 3 + 2]
+    // 三角形靠近顶点的截面更短。对随机数开平方再计算重心权重，可以让采样在面内按面积均匀分布。
+    // 用同一组三个权重插值位置、法线和原始坐标，保证这些属性描述同一个毛根。
     const u = Math.sqrt(rnd()),
       v = rnd()
     function interpolate(attr: T.BufferAttribute | T.InterleavedBufferAttribute, vec: T.Vector3) {
@@ -115,8 +125,7 @@ export function coat(parent: T.Object3D, { surface, pigment, comb, density, deta
     interpolate(uvw, q)
     interpolate(pos, p)
     const dir = comb(q.x, q.y, q.z)
-    // Neighbouring hairs bend together in small tufts. Fine outer hairs
-    // extend past the fuller undercoat without adding another draw call.
+    // 相邻毛根共享连续变化的 tuft 偏移，形成小毛束。再叠加每根毛独立的随机扰动，避免出现整齐的条纹。
     const tuft =
       Math.sin(38 * p.y + 12 * p.x + 3 * Math.sin(p.z * 16)) * Math.cos(32 * p.x - 17 * p.z)
     const layer = rnd()
@@ -133,6 +142,7 @@ export function coat(parent: T.Object3D, { surface, pigment, comb, density, deta
     width.normalize().multiplyScalar((0.003 + 0.0045 * rnd()) * (1 - 0.32 * outer))
     const col = pigment(q.x, q.y, q.z).multiplyScalar(0.64 + 0.54 * rnd() + 0.072 * tuft)
     n.lerp(dir, 0.16 * rnd()).normalize()
+    // 毛根两侧各一个顶点，毛尖一个顶点。每个顶点有三维坐标，所以每写一根毛，offset 增加 9。
     a.copy(p).sub(width).toArray(verts, offset)
     a.copy(p)
       .add(width)

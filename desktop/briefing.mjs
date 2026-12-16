@@ -1,3 +1,6 @@
+/**
+ * 晨间简报的数据规则。日程判断与列表筛选可直接在测试里运行。联网函数由主进程注入，便于模拟离线和超时。
+ */
 export const defaultMorning = '08:00'
 export const validMorning = (time) =>
   typeof time === 'string' && /^(0[5-9]|1[01]):[0-5]\d$/.test(time)
@@ -7,7 +10,7 @@ export function dayKey(date) {
   return [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-')
 }
 
-// Use the Mac's calendar for the daily delivery, including startup and resume.
+// 提醒按 Mac 本地日历计时。检查是否进入可投递的时间段，允许错过整点的电脑在上午唤醒后补发。
 export function morningAction(state, now) {
   const date = new Date(now)
   const day = dayKey(date)
@@ -18,6 +21,7 @@ export function morningAction(state, now) {
     state.visible &&
     time < '12:00' &&
     time >= (state.morningTime ?? defaultMorning)
+  // 已有气泡时先处理关闭。即使跨天或切换了开关，也不会同时创建第二个气泡。
   if (state.morningUntil) {
     if (!available || state.morningDay !== day || now >= state.morningUntil) return 'closeMorning'
     return
@@ -25,6 +29,7 @@ export function morningAction(state, now) {
   if (available && state.morningDay !== day && !state.alerts.length) return 'showMorning'
 }
 
+// 把明天本地零点作为不包含的上界，覆盖今天最后一毫秒。未定时任务也保留，排序时放在有时间的任务后面。
 export function todaysTasks(tasks, now) {
   const tomorrow = new Date(now)
   tomorrow.setHours(24, 0, 0, 0)
@@ -33,12 +38,14 @@ export function todaysTasks(tasks, now) {
     .sort((a, b) => (a.due || Infinity) - (b.due || Infinity))
 }
 
+// 只在指定种类里选最新一期。日期统一为补零的 YYYY-MM-DD，字符串顺序和日历顺序一致。
 export function latestReport(mail, kind, today) {
   return mail
     .filter((m) => m.kind === kind && m.date <= today)
     .sort((a, b) => b.date.localeCompare(a.date))[0]
 }
 
+// 把 Open-Meteo 的 WMO 天气代码转换成界面用语。气温单位为摄氏度，chance 取当天最高降水概率。
 const conditions = {
   0: '晴',
   1: '晴间多云',
@@ -70,6 +77,7 @@ const conditions = {
   97: '强雷雨',
   99: '雷雨伴冰雹',
 }
+// 坐标和显示名称共用这份配置。天气按北京时间判断预报日期，招聘报告的城市由外部投递任务决定。
 export const weatherCity = { name: '北京', latitude: 39.9042, longitude: 116.4074 }
 const forecastUrl =
   'https://api.open-meteo.com/v1/forecast?' +
@@ -106,7 +114,7 @@ export function parseWeather(daily, now) {
   }
 }
 
-// The URL is constant. No inbox, task, or device location data leaves the app.
+// 只请求固定城市的预报。每个主进程复用一份缓存，断网时只允许返回同一预报日的数据并标记 stale。
 export function weatherService(request, clock = Date.now) {
   let cached, pending
   async function download() {
@@ -129,6 +137,7 @@ export function weatherService(request, clock = Date.now) {
     const now = clock()
     if (cached?.date === forecastDate.format(now) && now - cached.at < 3600000)
       return Promise.resolve(cached)
+    // 气泡和简报页可能同时请求天气。共享尚未完成的 Promise，结束后清空，失败也能再次发起。
     pending ??= download().finally(() => {
       pending = undefined
     })

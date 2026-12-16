@@ -1,3 +1,7 @@
+/**
+ * 玩球动画分两层。trajectory 根据经过的秒数计算轨迹和击球时机，makeBall 把这些值应用到球和影子。
+ * shiba.ts 再读取同一份结果控制目光和前爪，这样爪子和球不会各跑一套计时器。
+ */
 import * as T from 'three'
 import { smooth, gauss as g } from './coat'
 
@@ -7,8 +11,7 @@ const beat = 1.46
 const gravity = 10.7
 const flight = 0.714
 
-// A bounce loses height and horizontal speed. The next paw strikes just
-// as the ball finishes rolling, then sends it back across the foreground.
+// 先下落，再按 beat 分段。pass 的奇偶决定哪侧击球，time 表示本轮已过多久。
 export function trajectory(seconds: number) {
   const elapsed = Math.max(0, seconds - drop)
   const pass = Math.floor(elapsed / beat)
@@ -24,6 +27,7 @@ export function trajectory(seconds: number) {
   if (arriving) air = (gravity * (drop * drop - seconds * seconds)) / 2
   else {
     let local = time
+    // 每次弹起都用一段两端高度为零的抛物线。触地后缩短下一段飞行时间，最高点也随之降低。
     let span = flight * (1 + 0.074 * Math.sin(pass * 2.13))
     for (let i = 0; i < 3; i++) {
       if (local < span) {
@@ -36,6 +40,7 @@ export function trajectory(seconds: number) {
   }
   const touch = 1 - smooth(air, 0, 0.086)
   const squash = touch * (arriving ? 0 : g(time, 0.087) + 0.45 * g(time - flight, 0.065))
+  // 以触球为零时刻，分别在之前、当下、之后取三个平滑峰值，对应抬爪、击球和收爪。
   const impulse = (s: number) => {
     const phase = s === side ? (offset < 0 ? offset : time) : -next
     return {
@@ -100,6 +105,7 @@ export function makeBall(scene: T.Scene) {
     ball.scale.set(1 + 0.092 * squash, 1 - 0.128 * squash, 1).multiplyScalar(size)
     ball.position.set(x, air + radius * ball.scale.y, 1.137)
     sphere.rotation.set(0.332, 0.68, -x / radius, 'ZXY')
+    // 球离地越远，阴影扩散得越开、颜色越淡。即便正交投影没有透视，也能看出弹跳高度。
     const blur = 1 + 0.382 * air
     shade.scale.set(blur, blur, 1)
     shade.position.set(x, -0.01, 1.115)

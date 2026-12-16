@@ -1,3 +1,6 @@
+/**
+ * 收件箱的桌面气泡、送信动作选择和小窝阅读页。报告内容由主进程提供，组件只管理本窗口的筛选和展示。
+ */
 import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
@@ -19,11 +22,13 @@ export function useUnread() {
   return mail.filter((m) => !read.has(m.id))
 }
 
+// next 决定气泡里是哪一封，active 决定嘴里叼哪一封。15 秒结束只收起道具，点“稍后看”才把该信跳过。
+// deferred 和 finished 只在本窗口存活，不写进已读记录，重启后未读信仍能被发现。
 export function useDelivery(available: boolean) {
   const letters = useUnread()
   const [deferred, defer] = useState<string[]>([])
   const [finished, finish] = useState<string[]>([])
-  // Delivery order follows arrival, even when a delayed report carries an older date.
+  // 补发的旧报告也可能刚刚到达。按文件时间 at 排送信次序，收件箱历史仍按报告日期 date 排列。
   const next = letters.filter((item) => !deferred.includes(item.id)).sort((a, b) => b.at - a.at)[0]
   const active = available && next && !finished.includes(next.id) ? next : undefined
   useEffect(() => {
@@ -90,6 +95,7 @@ function Reading({ report }: { report: Report }) {
       </h2>
       <div className="digest">{report.summary}</div>
       {(news ? ['AI', '前端', 'Node.js'] : ['岗位详情']).map((section) => {
+        // 先记住在原报告中的序号再按栏目过滤。页面每个栏目都从第一项开始展示，但打开链接必须用全局序号。
         const items = report.items
           .map((item, index) => ({ ...item, index }))
           .filter((i) => !news || i.section === section)
@@ -121,6 +127,7 @@ function Reading({ report }: { report: Report }) {
   )
 }
 
+// report 有三种状态。undefined 显示列表，null 表示读取失败，拿到对象才显示详情。切换详情时保留列表筛选。
 export function Inbox({ report }: { report: Report | null | undefined }) {
   const { mail = [], readMail = [], starredMail = [] } = useKuro()
   const unread = useUnread()

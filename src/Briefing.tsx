@@ -1,3 +1,7 @@
+/**
+ * 简报有两个入口。MorningTip 用于桌面气泡，Briefing 用于小窝全文。任务和报告直接读取共享状态，
+ * 天气独立异步加载，所以即便网络较慢，用户仍能先查看或完成任务。
+ */
 import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
@@ -21,6 +25,7 @@ import './briefing.css'
 const time = (at: number) =>
   new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
 
+// 日期、重试次数或窗口重新可见都会触发查询。active 只控制是否接收结果，避免上一次请求覆盖新页面。
 function useForecast(day: string) {
   const [result, setResult] = useState<Forecast | null>()
   const [attempt, retry] = useState(0)
@@ -130,6 +135,7 @@ function Weather({ day }: { day: string }) {
   )
 }
 
+// 这里只展示最新报告的摘要。点开后由 Panel 读取全文并标为已读，浏览简报本身不改变未读状态。
 function ReadingTip({ kind, day }: { kind: Letter['kind']; day: string }) {
   const { mail = [], readMail = [] } = useKuro()
   const report: Letter | undefined = latestReport(mail, kind, day)
@@ -158,6 +164,7 @@ function ReadingTip({ kind, day }: { kind: Letter['kind']; day: string }) {
   )
 }
 
+// 任务列表由快照推导，最多展示前五项。完成任务仍发送 done，主进程会一并清理对应提醒。
 export function Briefing({ now, home, tasks }: { now: Date; home: () => void; tasks: () => void }) {
   const state = useKuro()
   const pending: Task[] = todaysTasks(state.tasks, now)

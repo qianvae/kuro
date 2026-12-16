@@ -1,3 +1,7 @@
+/**
+ * 小窝和桌宠共用的 React 入口。建议先看文件末尾的 createRoot，按地址里的 #pet 选择 Floating 或 Panel。
+ * 读任务功能时先找 NewTask.submit，再跟到 store.ts 的 send。读交互动作时先看 usePose，再看 Puppy.tsx。
+ */
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
@@ -76,6 +80,8 @@ function when(n: number, full = false) {
     pad(d.getMinutes())
   )
 }
+// mode 来自两个窗口共享的活动，action 是当前窗口的短暂动作。例如摸头暂时覆盖闲置，计时结束后回到最新的 mode。
+// Floating 在拖动时优先显示抓起动作，自动送信则要等大壮空闲。最终姿势由 Puppy 接收。
 function usePose() {
   const { quiet, activity, tasks, alerts } = useKuro()
   const lastTasks = useRef(tasks)
@@ -93,12 +99,11 @@ function usePose() {
   useEffect(() => {
     play(null)
   }, [quiet])
-  // A new command overrides a brief gesture, but automatic ball expiry
-  // shouldn't interrupt a breathing exercise or a drag.
+  // 显式切换活动时清掉短动作。玩球自然结束会删除 activity，此时保留正在执行的呼吸练习等动作。
   useEffect(() => {
     if (activity?.since !== undefined) play(null)
   }, [activity?.since])
-  // React to transitions only, including completion from a bubble or the briefing.
+  // 比较前后状态来触发抬爪或庆祝。从任务页、气泡或简报完成任务都能复用这里，首次加载旧记录时也不会误触发。
   useEffect(() => {
     const due = alertId && lastAlert.current !== alertId
     const before = lastTasks.current
@@ -124,6 +129,7 @@ function usePose() {
   }
   return { pose: action ?? mode, mode, play, touch, stroke, choose, since: activity?.since }
 }
+// 两个窗口都展示队首提醒。点击时发送相同的 ID，主进程更新队列后，两边再一起显示下一条。
 function Alert() {
   const { alerts, volume } = useKuro()
   if (!alerts.length) return null
@@ -155,6 +161,7 @@ function Alert() {
     </aside>
   )
 }
+// 桌宠窗口把三件事放在一起协调，分别是气泡优先级、点击穿透和拖拽手势。3D 绘制交给 Puppy。
 function Floating() {
   const { size, alerts, quiet, morningUntil, visible } = useKuro()
   const unread = useUnread()
@@ -162,6 +169,7 @@ function Floating() {
   const [tip, showTip] = useState(true)
   const [carrying, carry] = useState(false)
   const preview = pose === 'news' || pose === 'jobs'
+  // 任务和生活提醒优先，其次是晨报，最后才是来信。气泡可以先展示，叼信动作还要等狗空闲。
   const canDeliver = visible && !preview && !quiet && !alerts.length && !morningUntil
   const { next, active, later } = useDelivery(canDeliver && pose === 'idle' && !carrying)
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
@@ -169,6 +177,8 @@ function Floating() {
     api?.onPlay((kind) => play(kind, kind === 'hug' ? 2300 : 6500))
     const timer = setTimeout(() => showTip(false), 7500)
     let hit = false
+    // 透明像素也属于矩形窗口。用头部投影和躯干范围估算命中区域，并单独检查气泡，避免挡住下层应用。
+    // 只有命中结果变化时才跨进程通知主进程切换鼠标穿透。
     function detect(e: MouseEvent) {
       const puppy = document.querySelector('.puppy')!
       const dog = puppy.getBoundingClientRect()
@@ -194,6 +204,7 @@ function Floating() {
       window.removeEventListener('mousemove', detect)
     }
   }, [])
+  // 鼠标释放、取消和丢失捕获都可能到这里。先清除拖动记录，重复到达的结束事件就不会再触发一次点击。
   function end(cancel = false) {
     if (!drag.current) return
     const moved = drag.current.moved
@@ -289,6 +300,7 @@ function Face({ i }: { i: number }) {
     </svg>
   )
 }
+// 小窝只展示到今天为止的任务和未定时待办，任务页展示全部。filter 产生新数组，后面的 sort 不会打乱共享快照。
 function TaskList({ home, add }: { home: boolean; add: () => void }) {
   const { tasks } = useKuro()
   const filtered = tasks.filter(
@@ -354,6 +366,7 @@ function TaskList({ home, add }: { home: boolean; add: () => void }) {
     </section>
   )
 }
+// 表单把原文、识别结果和手动调整分开存，切换“用原文”时仍能恢复识别结果。仅提交时才把任务写入共享状态。
 function NewTask({
   close,
   saved,
@@ -364,6 +377,7 @@ function NewTask({
   const [input, setInput] = useState('')
   const [parsed, setParsed] = useState(() => parseTask(''))
   const [literal, setLiteral] = useState(false)
+  // undefined 表示跟随自动识别，空字符串表示用户明确清空，其他字符串是本地日期时间。这里要保留三种状态。
   const [manual, setManual] = useState<string>()
   const [error, showError] = useState(false)
   const title = literal ? input.trim() : parsed.title
@@ -394,6 +408,7 @@ function NewTask({
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!title || issue) return
+    // 相对时间从按下保存的瞬间开始算。比如输入“半小时后”再编辑五分钟，保存后仍会等满三十分钟。
     const at = relative ? Date.now() + parsed.delay : timestamp
     if (due && (!at || at <= Date.now())) {
       showError(true)
@@ -494,6 +509,7 @@ function NewTask({
     </div>
   )
 }
+// 小窝用最新心情选一句回应，心情页按记录顺序展示历史。持久化的是表情索引，调整 moods 的顺序会影响旧记录。
 function MoodCard({
   home,
   choose,
@@ -557,6 +573,7 @@ function Toggle({ on, label, toggle }: { on: boolean; label: string; toggle: () 
     </button>
   )
 }
+// 开关和间隔选择器发送同一种动作。组件传入“是否启用”和分钟数，下一次触发时刻由 state.mjs 计算。
 function Reminders() {
   const { reminders, quiet } = useKuro()
   return (
@@ -597,6 +614,7 @@ function Reminders() {
     </section>
   )
 }
+// 普通偏好由共享状态管理。开机自启的读写要经过系统 API，界面显示的是主进程读回的 loginStatus。
 function Settings() {
   const s = useKuro()
   const volume = s.volume ?? defaultVolume
@@ -719,6 +737,7 @@ function Settings() {
     </section>
   )
 }
+// 小窝外壳负责导航、弹窗和页面间协作。page、report、modal 只影响这个窗口，任务和已读记录则需要跨窗口同步。
 function Panel() {
   const [page, go] = useState<Page>('home')
   const [report, select] = useState<Report | null>()
@@ -742,6 +761,7 @@ function Panel() {
   const playing = mode === 'play'
   useEffect(() => {
     const timer = setInterval(() => clock(new Date()), 10000)
+    // 来自托盘或桌宠的导航也会到这里。先按 ID 获取报告，成功后才标成已读，文件缺失时保留重试机会。
     api?.onPage((p, id) => {
       clock(new Date())
       const next = p === 'inbox' && id ? api?.report(id) : undefined

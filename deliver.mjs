@@ -1,4 +1,5 @@
-// Local producer for Codex and other schedulers. No network or renderer access.
+// 定时任务使用的本地命令行入口。history 给生成报告的程序提供历史，send 把一份 JSON 报告交给收件箱。
+// 它直接写入约定目录，投递时无需启动大壮。参数示例见 README 的“收件箱”。
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { readFileSync, mkdirSync } from 'node:fs'
@@ -20,6 +21,7 @@ try {
   } else if (action === 'send' && date && file) {
     const data = JSON.parse(readFileSync(file, 'utf8'))
     if (previous.some((row) => row.date === date)) throw new Error('本期已投递')
+    // 日期检查防止同一期重复发送。资讯还要比较历史 event_key，避免同一事件改标题后隔天再次出现。
     if (kind === 'news') {
       const seen = new Set(previous.flatMap((row) => row.items.map((i) => i.event_key)))
       if (data.items?.some((i) => seen.has(i.event_key))) throw new Error('存在往期已投递事件')

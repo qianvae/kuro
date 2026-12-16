@@ -1,3 +1,4 @@
+/* 晨报有三个展示位置。日期旁是入口，桌宠头顶是简报气泡，独立页面展示天气、待办和最近报告。 */
 .date .morning-link {
   color: #744612;
   background: #fffdf1db;
@@ -85,6 +86,7 @@
 .forecast button:hover {
   text-decoration: underline;
 }
+/* 待办与报告并排。允许列内文本收缩和换行，让长标题不挤出窗口。 */
 .brief-content {
   display: grid;
   grid-template-columns: 1.05fr 1fr;

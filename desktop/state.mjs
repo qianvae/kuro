@@ -1,10 +1,15 @@
+/**
+ * 桌面版和网页预览共用的业务规则。可以把 update 当作一个 reducer，输入旧状态、动作和当前时间，返回下一份状态。
+ * 这里不调用 Electron、React 或文件系统。测试可以直接传入某个时刻，验证一小时后的行为。
+ */
 import { dayKey, morningAction, validMorning } from './briefing.mjs'
 
 export const petName = '大壮'
 export const playDuration = 18000
 export const defaultVolume = 75
 
-// Both windows receive the same state. Only the main panel plays the cue.
+// 比较前后两份状态，只有刚出现的任务提醒、简报和新信件才触发声音。两个窗口收到同一次广播，
+// 由 store.ts 只在小窝窗口调用本函数，避免两个音源叠加。
 export function newCue(previous, next) {
   if (next.quiet || next.sound === false) return
   if (next.alerts.some((a) => a.task && !previous.alerts.some((old) => old.id === a.id)))
@@ -16,12 +21,13 @@ export function newCue(previous, next) {
   }
 }
 
-// The pose is shared between windows but never stored as a user preference.
+// 快照只保留下次启动仍有意义的数据。比如保留晨报已投递的日期，丢弃气泡倒计时和本次睡觉、玩球动作。
 export function snapshot(state) {
   const { activity, morningUntil, ...saved } = state
   return saved
 }
 
+// 新用户默认值。旧用户从磁盘直接恢复，新增可选字段时，读取处也要给缺失字段提供兼容的默认行为。
 export function initial() {
   return {
     tasks: [],
@@ -41,6 +47,7 @@ export function initial() {
 }
 const minute = 60000
 export function update(state, action, now = Date.now()) {
+  // 在副本上修改嵌套数组，保留旧值给提示音和动画做前后比较。无效动作直接返回原引用。
   const s = structuredClone(state)
   const { type, id, value } = action
   const task = s.tasks.find((t) => t.id === id)
@@ -57,6 +64,7 @@ export function update(state, action, now = Date.now()) {
       if (!validMorning(value)) return state
       s.morningTime = value
       break
+    // morningDay 管当天去重，morningUntil 管 90 秒的显示期限。收起气泡无需清除去重记录。
     case 'showMorning':
       if (morningAction(state, now) !== type) return state
       s.morningDay = dayKey(new Date(now))
@@ -73,6 +81,7 @@ export function update(state, action, now = Date.now()) {
     case 'sound':
       s.sound = !!value
       break
+    // 收藏和已读分别保存报告 ID，正文仍在独立文件中。Set 用来去重，写回数组便于 JSON 序列化。
     case 'starMail': {
       if (!id || !/^(jobs|news)-\d{4}-\d{2}-\d{2}$/.test(id)) return state
       const starred = new Set(s.starredMail)
@@ -94,6 +103,7 @@ export function update(state, action, now = Date.now()) {
       if (!id || s.readMail?.includes(id)) return state
       s.readMail = [...(s.readMail ?? []), id]
       break
+    // due 是毫秒时间戳，0 表示不定时。done 表示用户是否完成，fired 为真时跳过本次到期检查，避免重复提醒。
     case 'add': {
       const title = String(value.title).trim().slice(0, 80)
       if (!title || task || reminder) return state
@@ -103,6 +113,7 @@ export function update(state, action, now = Date.now()) {
     case 'done':
       if (!task) return state
       task.done = !task.done
+      // 撤销完成时，未来的任务还能再次提醒，已经过期的任务则避免立刻再弹一次。
       task.fired = task.done || task.due <= now
       clearAlert()
       break
@@ -123,6 +134,7 @@ export function update(state, action, now = Date.now()) {
       if (!['idle', 'sleep', 'play'].includes(value)) return state
       s.activity = { name: value, since: now }
       break
+    // 安静陪伴会移除生活提醒气泡，保留任务提醒。单独选择睡觉只更新 activity，不会改变这个开关。
     case 'quiet':
       s.quiet = !!value
       if (s.quiet) delete s.morningUntil
@@ -142,6 +154,7 @@ export function update(state, action, now = Date.now()) {
     case 'dismiss':
       clearAlert()
       break
+    // 推迟要同时处理旧气泡和下次到期时间。一次性任务还需要重新允许触发，否则下一轮 tick 会跳过它。
     case 'snooze':
       if (task && !task.done) {
         task.due = now + 10 * minute
@@ -150,6 +163,7 @@ export function update(state, action, now = Date.now()) {
       if (reminder && reminder.next) reminder.next = now + 10 * minute
       clearAlert()
       break
+    // 每次只处理已到期且尚未投递的任务。先更新 fired 再入队，下一次检查即使气泡还在也不会重复添加。
     case 'tick': {
       let changed = false
       if (s.activity?.name === 'play' && now - s.activity.since >= playDuration) {
@@ -165,6 +179,7 @@ export function update(state, action, now = Date.now()) {
       }
       for (const r of s.reminders) {
         if (r.next && r.next <= now) {
+          // 周期提醒从本次检查时间重新计时。长时间休眠后只补一次，安静期间仍推进时钟，避免退出安静模式后集中弹出。
           r.next = now + r.minutes * minute
           if (!s.quiet && !s.alerts.some((a) => a.id === r.id))
             s.alerts.push({ id: r.id, title: r.title, task: false })

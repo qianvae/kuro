@@ -1,0 +1,164 @@
+# 跟着大壮读源码
+
+先从一个问题开始。**在小窝输入「半小时后提醒我喝水」，关掉小窝，半小时后桌面上的大壮为什么还能抬爪提醒？**
+
+答案分成三段。React 负责把输入变成动作，Electron 主进程保存任务并检查到期时间，桌宠窗口拿到新状态后驱动 Three.js。下面可以先跑一个不需要打开应用的小实验，再沿着真实代码把三段串起来。
+
+## 先决定数据放在哪里
+
+| 数据 | 谁负责更新 | 设计理由 |
+| --- | --- | --- |
+| 任务、已读记录、提醒开关 | Electron 主进程通过 `update` 更新并写入磁盘 | 两个窗口都能修改，集中处理可以避免一个窗口用旧数据覆盖另一个窗口的操作。 |
+| 玩球的开始时间 | 主进程广播给两个窗口，`snapshot` 在写盘前去掉它 | 两边都需要知道球飞到了哪里，重启后这次游戏就结束了。 |
+| 输入框草稿、收件箱筛选条件 | 对应的 React 组件用 `useState` 管理 | 只影响当前页面，打字时无需跨进程通信。 |
+| 耳朵角度、毛发顶点 | Three.js 场景中的对象 | 每帧直接更新运动部件，几何数据可以反复利用，React 只需要告诉它当前该做什么动作。 |
+
+读到一个新变量时，可以先问自己三个问题。哪个窗口要用它？退出后还要保留吗？它多久变化一次？
+
+## 第一课　在终端里快进半小时
+
+在项目根目录运行这段命令。它只创建内存里的测试状态，不会改动你的任务或真的播放铃声。
+
+```sh
+node --input-type=module <<'JS'
+import { parseTask } from './src/taskText.mjs'
+import { initial, update, newCue } from './desktop/state.mjs'
+
+const typed = new Date(2026, 11, 16, 8, 0).getTime()
+const parsed = parseTask('半小时后提醒我喝水', typed)
+const saved = typed + 5 * 60_000
+const due = saved + parsed.delay
+const action = { type: 'add', id: 'demo', value: { title: parsed.title, due } }
+
+const pending = update(initial(), action, saved)
+const before = update(pending, { type: 'tick' }, due - 1)
+const ringing = update(before, { type: 'tick' }, due)
+const later = update(ringing, { type: 'snooze', id: 'demo' }, due)
+console.log(parsed.title, parsed.delay)
+console.log(before === pending, ringing.alerts.length, newCue(before, ringing))
+console.log(later.alerts.length, later.tasks[0].due - due, later.tasks[0].fired)
+JS
+```
+
+| 预计输出 | 可以从中读出什么 |
+| --- | --- |
+| `喝水 1800000` | 解析器拆出了标题和毫秒间隔。08:00 输入、08:05 保存，最终在 08:35 到期。 |
+| `true 1 task` | 提前 1 毫秒检查时返回旧对象。到期时新增一条气泡，提示音类型为任务。 |
+| `0 600000 false` | 推迟后旧气泡消失，到期时间延后 10 分钟，并且允许再次触发。 |
+
+试着把第二个 `tick` 和紧接着的 `snooze` 的时间都改为 `due + 3_600_000`，模拟电脑在到期一小时后才唤醒。第二行仍然会输出 `true 1 task`，第三行的时间差会变成 `4200000`。这是因为推迟十分钟从点击时开始算。还可以对照 [状态测试](../tests/state.test.mjs) 里的「推迟十分钟后重新弹出」，看看怎样把这个观察写成断言。
+
+## 第二课　跟踪一次真实的任务提交
+
+```mermaid
+sequenceDiagram
+    participant UI as 小窝 React
+    participant Bridge as preload 桥接
+    participant Main as Electron 主进程
+    participant Rules as 状态规则
+    participant Pet as 桌宠 React
+    UI->>Bridge: window.kuro.action({ type, id, value })
+    Bridge->>Main: IPC action
+    Main->>Rules: update(state, action, now)
+    Rules-->>Main: 返回新状态
+    Main->>Main: 保存 snapshot
+    Main-->>UI: 广播 state
+    Main-->>Pet: 广播 state
+    Note over Main,Rules: 定时检查或 Mac 唤醒时发现到期
+    Main->>Rules: update(state, tick, now)
+    Rules-->>Main: 标记 fired 并加入 alerts
+    Main->>Main: 保存 snapshot
+    Main-->>UI: 新状态触发提示音
+    Main-->>Pet: 新状态触发气泡和动作
+```
+
+IPC 是进程间通信。小窝和透明桌宠加载同一个前端入口，各有独立的内存。主进程把一份状态发给两个窗口，让两个窗口对任务是否完成有相同的判断。
+
+按下表顺序在编辑器里搜索函数名。先读每个函数的输入、返回值和它调用的下一站，第二遍再展开内部实现。
+
+| 顺序 | 在哪里找 | 阅读重点 |
+| --- | --- | --- |
+| 1 | [main.tsx](../src/main.tsx) 的 `NewTask` | `change` 做识别，`submit` 决定最终的提醒时间。手动清空时间和从未干预有不同含义。 |
+| 2 | [taskText.mjs](../src/taskText.mjs) 的 `parseTask` | 先提取日期，再遮住日期识别时刻。观察「周五9点」里的“五”为什么不会和 9 拼在一起。 |
+| 3 | [store.ts](../src/store.ts) 的 `send` | 把界面意图收成 `{ type, id, value }`。桌面版发给主进程，网页预览可以直接执行规则。 |
+| 4 | [preload.cjs](../desktop/preload.cjs) 的 `action` | `window.kuro` 的实际实现。把频道名 `action` 带到主进程里搜索。 |
+| 5 | [main.cjs](../desktop/main.cjs) 的 `commit` | 先调用规则函数，再根据引用是否变化决定保存和广播。这里的 `commit` 指应用状态更新。 |
+| 6 | [state.mjs](../desktop/state.mjs) 的 `update` | 对照 `add`、`tick`、`snooze`、`done` 四个分支，看任务和气泡怎样同步变化。 |
+| 7 | [store.ts](../src/store.ts) 的 `receive` 与 `useKuro` | 收到快照后比较前后变化，再通知 React。普通组件无需自己建立 IPC 监听。 |
+| 8 | [main.tsx](../src/main.tsx) 的 `Alert` 和 `usePose` | 前者显示队首提醒，后者根据新出现的任务提醒或完成状态选择抬爪、庆祝。 |
+
+### 读懂三个容易混淆的字段
+
+| 字段 | 回答的问题 | 例子 |
+| --- | --- | --- |
+| `task.done` | 事情做完了吗 | 点击「已完成」后变为真 |
+| `task.fired` | 这次到期检查可以跳过吗 | 已投递或已完成时为真，推迟后恢复为假 |
+| `state.alerts` | 现在还有哪些提醒在等用户处理 | 关掉气泡会移除队列项，任务仍可保持未完成 |
+
+每次检查比较 `due <= now`。即使某一秒没有执行回调，后续检查仍能找到未投递的到期任务。关闭小窝通常只是隐藏窗口，主进程还在运行。真正退出后要等重新启动才能补查。
+
+### 同一条任务为什么只响一次
+
+[状态规则](../desktop/state.mjs) 中的 `newCue` 比较两份快照。只有新增的提醒才需要声音，修改音量、调整桌宠大小等操作即使也广播状态，也不会重新响铃。[store.ts](../src/store.ts) 用 `!floating` 让小窝一侧负责声音。
+
+继续跟到 [tones.mjs](../src/tones.mjs) 和 [chime.ts](../src/chime.ts)。前者把音高、时间和振幅变成采样数组，后者创建音频上下文、调节增益并播放。把声音规则、波形生成和设备播放分开后，可以在没有扬声器的测试环境里验证前两层。
+
+## 第三课　看一封信怎样走到狗嘴里
+
+1. 外部定时任务生成报告。[deliver.mjs](../deliver.mjs) 接受 `history` 和 `send`，检查历史日期和资讯事件标识。
+2. [inbox.mjs](../desktop/inbox.mjs) 校验格式，先完整写入临时文件，才创建正式文件名。两次同日同类投递争用一个文件名时，已有报告受到保护。
+3. [主进程](../desktop/main.cjs) 的 `refreshInbox` 把文件整理成摘要列表。列表含日期、种类、条数等，正文等用户点开后再读。
+4. [Inbox.tsx](../src/Inbox.tsx) 的 `useDelivery` 从未读信中选出待展示的 `next`。当没有高优先级气泡，且大壮空闲时，`active` 决定叼哪种道具。
+5. [Floating](../src/main.tsx) 把姿势传给 [Puppy](../src/Puppy.tsx)。[shiba.ts](../src/shiba.ts) 计算小跑和收舌动作，[post.ts](../src/post.ts) 控制挂在头上的信封或报纸。
+6. 点击大壮后，`api.page('inbox', id)` 让主进程打开小窝。小窝的 `onPage` 成功读到报告后才发送 `readMail`。两个窗口收到广播，最后一封信被读完时项圈红点消失。
+
+**观察一次「稍后看」。** 道具约 15 秒后会收起，气泡还能点。「稍后看」把 ID 放进当前窗口的 `deferred`，既保留未读，也允许轮到下一封。星标保存在 `starredMail`，与阅读进度独立。想单看动画，可以右键桌宠选「试试送信」，这个入口绕过真实文件投递。
+
+## 第四课　看懂一帧动画
+
+先看 [Puppy.tsx](../src/Puppy.tsx) 里的 `draw`。它读取姿势和时间，调用 `makeShiba` 返回的函数更新模型，再让渲染器画一帧。React 在用户操作或数据变化时更新组件，连续运动用 `ref` 和 Three.js 对象承接。
+
+```text
+scene 场景
+├─ dog 整只狗的位移和转身
+│  ├─ head 头部
+│  │  ├─ 耳朵、眼睛、口鼻
+│  │  └─ bite 咬合点 → 信封、报纸
+│  └─ body 躯干
+│     ├─ chest 胸部 → tag 吊牌 → dot 红点
+│     └─ 四肢、尾巴
+└─ 球和地面阴影
+```
+
+想改变信件大小，搜 [post.ts](../src/post.ts) 里的 `bite.scale`。想调整叼信的位置，搜 `bite.position`。咬合点属于头部，所以转头时整个子树会一起动。地面阴影属于场景，因此狗跳起来时，阴影仍留在脚下。
+
+| 学习方向 | 文件与入口 | 值得观察的设计 |
+| --- | --- | --- |
+| 形体与动作 | [shiba.ts](../src/shiba.ts) 的 `makeShiba` | 初始化一次骨架，后续每帧更新角度。抬爪和着地使用不同的肩高计算。 |
+| 皮毛 | [coat.ts](../src/coat.ts) 的 `coat` | 用三个回调分别描述表面、毛色、毛流。按变形后的三角形面积分配毛根。 |
+| 交互反馈 | [motion.mjs](../src/motion.mjs) 的 `strokes`、`suspension` | 前者记住换向次数，后者记住角度和角速度。通过闭包，让每只狗的运动历史彼此独立。 |
+| 玩球 | [ball.ts](../src/ball.ts) 的 `trajectory` | 一份轨迹同时给球、眼睛和前爪提供时序。两边窗口用同一次玩球的起始时间算进度。 |
+
+**注意单位。** 任务的 `due` 和跨窗口玩球的 `since` 是毫秒时间戳。指针事件的 `timeStamp` 和帧循环的 `performance.now()` 是页面内的毫秒计时。传给模型的 `t`、`elapsed`、`dt` 则以秒为单位。调动画前先确认单位和计时起点。
+
+## 其他模块在哪里
+
+| 想弄明白的问题 | 阅读入口 |
+| --- | --- |
+| 晨报何时补发，天气断网怎么办 | [briefing.mjs](../desktop/briefing.mjs) 的 `morningAction`、`weatherService` 和 [Briefing.tsx](../src/Briefing.tsx) 的 `useForecast`。提醒按 Mac 本地时间，预报按北京时间校验日期。 |
+| 哪些数据关机后还在 | [state.mjs](../desktop/state.mjs) 的 `snapshot` 去掉临时活动与气泡期限。[main.cjs](../desktop/main.cjs) 的 `view` 会再加入收件箱摘要和系统登录项状态。 |
+| 开机自启开关为什么有时看不到 | [login.mjs](../desktop/login.mjs) 只给已打包的 Mac 应用提供系统登录项接口。 |
+| 透明区域为什么可以点穿 | [main.tsx](../src/main.tsx) 的 `detect` 做命中判断，[主进程](../desktop/main.cjs) 的 `hit` 处理系统鼠标穿透。 |
+| 界面布局与气泡位置 | [style.css](../src/style.css) 里的 `.hero`、`.floating` 和 `.alert`，以及 [briefing.css](../src/briefing.css) 里的 `.brief-content`。 |
+| 最终应用包里有什么 | [vite.config.ts](../vite.config.ts) 设置前端资源相对路径，[package.mjs](../desktop/package.mjs) 选择打包文件、制作图标并做本地签名。 |
+
+## 动手练习
+
+| 练习 | 从哪里开始 | 怎样验证 |
+| --- | --- | --- |
+| 让「一刻钟后」的解析规则一目了然 | 在 [taskText.test.mjs](../tests/taskText.test.mjs) 添加自己的例句，断言标题和延时 `900000` | `node --test tests/taskText.test.mjs` |
+| 查明「周五9点」的分词过程 | 给 `parseTask` 设置断点，对照 `days`、`clockText`、`clocks` | 观察遮住日期前后，字符串长度是否相同 |
+| 观察两次投递的区别 | 读 [inbox.test.mjs](../tests/inbox.test.mjs) 中的临时目录用例，再看 [desktop.mjs](../tests/desktop.mjs) 中的 `deliver` | `node --test tests/inbox.test.mjs` |
+| 验证帧率对落地的影响 | 在 [motion.test.mjs](../tests/motion.test.mjs) 的帧率列表里加一档 | `node --test tests/motion.test.mjs` |
+
+完整验证用 `npm test` 和 `npm run build`。要看两个窗口如何配合，可以执行 `npm run test:desktop`。它会启动带临时数据目录的 Electron，播放测试提示音，并在简报测试中尝试获取北京天气。

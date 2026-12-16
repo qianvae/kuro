@@ -1,3 +1,8 @@
+/**
+ * Electron 主进程入口。全应用只有这里持有桌面版的权威状态，也由这里管理窗口、文件和定时器。
+ * 读代码时先找 start 创建了哪些资源，再跟着 commit 看一次用户操作怎样影响两个窗口。
+ * 具体业务规则在 state.mjs，主进程负责执行读写磁盘、显示窗口等副作用。
+ */
 const {
   app,
   BrowserWindow,
@@ -15,8 +20,9 @@ const {
 const fs = require('node:fs')
 const path = require('node:path')
 
-// Keep the application identity and existing userData/inbox path stable.
+// 应用名参与 userData 路径的生成。给狗改名应改 petName，改这里会影响旧数据的查找。
 app.setName('Kuro')
+// 后启动的实例退出，让已有实例响应 second-instance，避免两个进程同时调度提醒、写同一份文件。
 if (!app.requestSingleInstanceLock()) app.quit()
 else
   app
@@ -46,6 +52,7 @@ async function start() {
   let quitting = false,
     drag,
     interactive = false
+  // 两个窗口共用同一份 preload。页面通过 window.kuro 请求能力，文件系统和系统菜单留在主进程。
   const webPreferences = {
     preload: path.join(__dirname, 'preload.cjs'),
     sandbox: true,
@@ -65,6 +72,7 @@ async function start() {
     backgroundColor: '#faf9f5',
     webPreferences,
   })
+  // 透明窗口底部画狗，上方预留 144 个逻辑像素给气泡。关闭焦点可避免桌宠抢走输入框的键盘焦点。
   const pet = new BrowserWindow({
     width: 320,
     height: state.size + 144,
@@ -83,6 +91,7 @@ async function start() {
   pet.setAlwaysOnTop(true, 'floating')
   pet.setIgnoreMouseEvents(true, { forward: true })
   pet.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false })
+  // 用当前显示器的工作区限制窗口边界，避开菜单栏和 Dock。副屏的起点可能为负，不能直接从 0 开始夹取。
   function place(x, y, width, height, area) {
     const { x: left, y: top, width: w, height: h } = area
     pet.setBounds({
@@ -92,6 +101,7 @@ async function start() {
       y: Math.round(Math.min(top + h - height, Math.max(top, y))),
     })
   }
+  // 缩放时让窗口底边保持不变。用旧的底边坐标减去新高度，大壮的脚就不会随窗口变高而往下跳。
   function position(reset = false) {
     const { workArea: b } = reset
       ? screen.getPrimaryDisplay()
@@ -128,6 +138,7 @@ async function start() {
   function toggle() {
     commit({ type: 'visible', value: !state.visible })
   }
+  // 每次打开菜单时按最新状态重建。睡觉和玩球会改变共享活动，试送只通知桌宠播放临时动作。
   function menu() {
     const activity = state.activity?.name ?? (state.quiet ? 'sleep' : 'idle')
     function select(value) {
@@ -176,7 +187,7 @@ async function start() {
       { role: 'quit', label: '退出桌宠' },
     ])
   }
-  // Monochrome template bitmap follows the system menu-bar appearance.
+  // 按坐标画一个爪印位图。标记为模板图后，macOS 会按菜单栏的明暗模式着色。
   const pixels = Buffer.alloc(36 * 36 * 4)
   for (let y = 0; y < 36; y++)
     for (let x = 0; x < 36; x++) {
@@ -202,10 +213,12 @@ async function start() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]),
   )
+  // 发往窗口的快照比磁盘里的多两项。mail 来自收件箱目录，loginStatus 来自系统，启动时各自重新读取。
   const view = () => ({ ...state, mail, loginStatus })
   function broadcast() {
     for (const win of [pet, panel]) win.webContents.send('state', view())
   }
+  // 这里只广播报告摘要和条数，详情等用户点开再读。启动时先建立基线，后续用 ID 区分新投递和旧未读。
   function refreshInbox(startup = false) {
     try {
       const next = reports(inbox, undefined, console.warn).map(
@@ -244,10 +257,13 @@ async function start() {
       console.warn('无法读取收件箱', e)
     }
   }
+  // 两个窗口的任务操作和定时检查都从这里更新状态。引用未变就跳过写盘和广播。
+  // 保留 previous 用于比较窗口尺寸和可见性，只有对应字段改变时才需要操作原生窗口。
   function commit(action) {
     const next = update(state, action)
     if (next === state) return
     const previous = state
+    // 临时活动不单独写盘。其余变化先写同目录临时文件，成功后再改名，避免读到半份 JSON。
     if (action.type !== 'activity') {
       fs.writeFileSync(file + '.tmp', JSON.stringify(snapshot(next)), { mode: 0o600 })
       fs.renameSync(file + '.tmp', file)
@@ -298,6 +314,7 @@ async function start() {
   ipcMain.on('forecastSource', (event) => {
     if (event.sender === panel.webContents) void shell.openExternal('https://open-meteo.com/')
   })
+  // 页面只传报告 ID 和条目序号。重新读取通过校验的报告，保证打开的是这条记录自己的原文地址。
   ipcMain.handle('source', async (e, id, index) => {
     if (e.sender !== panel.webContents || !Number.isInteger(index)) return false
     try {
@@ -322,10 +339,13 @@ async function start() {
   ipcMain.on('page', (_, page, id) => open(page, id))
   ipcMain.on('play', () => pet.webContents.send('play', 'hug'))
   ipcMain.on('menu', () => menu().popup({ window: pet }))
+  // 渲染进程知道鼠标下是狗、气泡还是透明背景，只有主进程能切换系统窗口是否接收点击。
   ipcMain.on('hit', (_, on) => {
     interactive = on
     if (!drag) pet.setIgnoreMouseEvents(!on, { forward: true })
   })
+  // 按下时保存鼠标到窗口左上角的偏移。移动时减去它，抓住的位置就不会跳到光标旁边。
+  // 拖动中只更新窗口，松手时才保存最终位置，减少频繁的同步磁盘写入。
   ipcMain.on('move', (_, phase) => {
     const cursor = screen.getCursorScreenPoint()
     if (phase === 'start') {
@@ -349,6 +369,7 @@ async function start() {
   for (const win of [pet, panel]) {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (e) => e.preventDefault())
+    // 关闭小窝后仍要调度提醒。正常关闭只隐藏窗口，应用真正退出时才放行销毁。
     win.on('close', (e) => {
       if (!quitting) {
         e.preventDefault()
@@ -361,14 +382,15 @@ async function start() {
   })
   app.on('second-instance', () => open())
   const index = path.join(__dirname, '../dist/index.html')
-  // Seed the initial snapshot so reopening Kuro never replays old unread mail.
+  // 两个页面加载时会同步读取第一份状态。先扫描旧报告，首次读取就能得到完整的未读列表。
   refreshInbox(true)
   await Promise.all([panel.loadFile(index), pet.loadFile(index, { hash: 'pet' })])
   if (!startedAtLogin) open()
   if (state.visible) pet.showInactive()
   app.on('activate', () => open())
-  // Atomic deliveries change the directory timestamp. Also rescan after Mac sleep.
+  // 投递会改变目录修改时间。平时只比较时间戳，Mac 唤醒后还会主动扫描一次。
   let lastChange = 0
+  // 每秒和唤醒时都走这条路径。时钟只负责触发检查，到期判断使用绝对时间，休眠时漏掉几次回调也能补查。
   function tick() {
     const now = Date.now()
     try {
@@ -386,13 +408,14 @@ async function start() {
       state.reminders.some((r) => r.next && r.next <= now)
     )
       commit({ type: 'tick' })
+    // 先处理到期任务，再判断晨报。这样两个提醒恰好同时到达时，晨报能看见刚入队的任务。
     const morning = morningAction(state, now)
     if (morning) commit({ type: morning })
   }
   tick()
   const timer = setInterval(tick, 1000)
-  // Both cursor and content bounds are in screen DIPs, including on Retina displays.
-  // Keep the raw screen position here. Only the pet receives a relative gaze target.
+  // 屏幕坐标和窗口边界都使用逻辑像素，无需再乘 Retina 缩放比。只向桌宠发送相对眼睛的偏移量。
+  // 画布贴着窗口底部，眼睛约在画布顶部以下 36% 处，所以纵向从底边回退 64%。
   let previousCursor
   const gazeTimer = setInterval(() => {
     if (

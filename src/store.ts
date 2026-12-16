@@ -1,8 +1,13 @@
+/**
+ * React 与业务状态的连接层。组件通过 useKuro 读快照，通过 send 提交动作。
+ * 两个 Electron 窗口各有一份模块实例，各自订阅同一个主进程，窗口之间不直接共享 JavaScript 对象。
+ */
 import { useSyncExternalStore } from 'react'
 import { initial, update, snapshot, newCue } from '../desktop/state.mjs'
 import { chime } from './chime'
 export type Task = { id: string; title: string; due: number; done: boolean; fired: boolean }
 export type Page = 'morning' | 'home' | 'tasks' | 'reminders' | 'mood' | 'settings' | 'inbox'
+// 列表只需要摘要、条目数和投递时间。date 表示报告所属日期，at 是文件修改时间，补发时两者可能不同。
 export type Letter = {
   at: number
   id: string
@@ -44,6 +49,7 @@ export type State = {
   visible: boolean
   size: number
 }
+// 类型声明只描述 API 形状。真实实现来自 desktop/preload.cjs，普通浏览器中 window.kuro 不存在。
 declare global {
   interface Window {
     kuro?: {
@@ -67,8 +73,10 @@ declare global {
 }
 export const api = window.kuro
 export const floating = location.hash === '#pet'
+// 桌面版优先同步读取主进程快照。网页预览在自己的 localStorage 保存数据，便于独立调试。
 let state: State = api?.read() ?? JSON.parse(localStorage.getItem('kuro.v1') || 'null') ?? initial()
 const listeners = new Set<() => void>()
+// 先用旧快照判断提示音，再替换引用并通知组件。如果先覆盖 state，就失去了判断哪些消息刚到达的依据。
 function receive(s: State) {
   if (state === s) return
   const cue = !floating && newCue(state, s)
@@ -78,12 +86,14 @@ function receive(s: State) {
   if (cue) void chime(cue, s.volume)
 }
 api?.subscribe(receive)
+// 桌面版等待广播再刷新 UI，让主进程统一决定动作是否生效。网页预览直接运行同一个 update。
 export function send(type: string, id?: string, value?: unknown) {
   const a = { type, id, value }
   if (api) api.action(a)
   else receive(update(state, a))
 }
 if (!api) setInterval(() => send('tick'), 1000)
+// useSyncExternalStore 需要订阅函数和快照读取函数。两次更新之间返回同一个引用，React 才能判定状态稳定。
 export function useKuro() {
   return useSyncExternalStore(
     (cb) => {

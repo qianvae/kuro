@@ -1,3 +1,7 @@
+/**
+ * 打包入口。npm run package:mac 先构建前端到 dist，再执行这里的图标生成、Electron 打包和本地签名。
+ * 只在打包时调用这些系统命令，桌宠运行时不会执行。
+ */
 import { packager } from '@electron/packager'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, existsSync } from 'node:fs'
@@ -21,6 +25,7 @@ for (const size of [16, 32, 128, 256, 512]) {
   }
 }
 execFileSync('iconutil', ['-c', 'icns', iconset])
+// 只把前端产物、桌面端代码和包描述装进应用。前端依赖已经由 Vite 打入 dist，测试数据与源码预览图留在仓库。
 const [folder] = await packager({
   dir: '.',
   platform: 'darwin',
@@ -38,6 +43,7 @@ const [folder] = await packager({
 })
 const bundle = resolve(folder, 'Kuro.app')
 if (!existsSync(bundle)) throw new Error('Missing Kuro.app')
+// 使用本机临时签名并校验应用包的完整性。公开分发还需另行安排开发者签名与公证。
 execFileSync('codesign', ['--force', '--deep', '--sign', '-', bundle], { stdio: 'inherit' })
 execFileSync('codesign', ['--verify', '--deep', '--strict', bundle])
 console.log(bundle)
