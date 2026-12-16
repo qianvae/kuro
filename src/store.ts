@@ -43,6 +43,7 @@ declare global {
       move: (action: string) => void
       menu: () => void
       hit: (on: boolean) => void
+      onGaze: (fn: (x: number, y: number) => void) => () => void
       onPlay: (fn: () => void) => void
       play: () => void
     }

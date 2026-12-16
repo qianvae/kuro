@@ -10,6 +10,11 @@ contextBridge.exposeInMainWorld('kuro', {
   move: (phase) => ipc.send('move', phase),
   menu: () => ipc.send('menu'),
   hit: (on) => ipc.send('hit', on),
+  onGaze: (fn) => {
+    const listen = (_, x, y) => fn(x, y)
+    ipc.on('gaze', listen)
+    return () => ipc.off('gaze', listen)
+  },
   onPlay: (fn) => ipc.on('play', () => fn()),
   play: () => ipc.send('play'),
 })

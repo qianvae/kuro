@@ -369,10 +369,34 @@ async function start() {
   }
   tick()
   const timer = setInterval(tick, 1000)
+  // Both cursor and content bounds are in screen DIPs, including on Retina displays.
+  // Keep the raw screen position here. Only the pet receives a relative gaze target.
+  let previousCursor
+  const gazeTimer = setInterval(() => {
+    if (
+      drag ||
+      state.quiet ||
+      !pet.isVisible() ||
+      (state.activity && state.activity.name !== 'idle')
+    ) {
+      previousCursor = undefined
+      return
+    }
+    const cursor = screen.getCursorScreenPoint()
+    if (previousCursor?.x === cursor.x && previousCursor.y === cursor.y) return
+    previousCursor = cursor
+    const box = pet.getContentBounds()
+    pet.webContents.send(
+      'gaze',
+      (cursor.x - box.x - box.width / 2) / state.size,
+      (cursor.y - box.y - box.height) / state.size + 0.64,
+    )
+  }, 80)
   powerMonitor.on('resume', tick)
   powerMonitor.on('resume', () => refreshInbox())
   app.on('will-quit', () => {
     clearInterval(timer)
+    clearInterval(gazeTimer)
     tray.destroy()
   })
 }

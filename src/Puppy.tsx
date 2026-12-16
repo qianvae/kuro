@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import * as T from 'three'
 import { makeShiba, type Pose } from './shiba'
 import portrait from '../art/kuro.png'
+import { gazeTarget } from './motion.mjs'
+import { useKuro } from './store'
 import { petName } from '../desktop/state.mjs'
 
 export function Puppy({
@@ -17,6 +19,9 @@ export function Puppy({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [unsupported, setUnsupported] = useState(false)
+  const { quiet } = useKuro()
+  const peaceful = useRef(quiet)
+  peaceful.current = quiet
   const state = useRef(pose)
   state.current = pose
   const began = useRef(since)
@@ -54,19 +59,26 @@ export function Puppy({
     let timer = 0,
       x = 0,
       y = 0,
-      moved = 0,
+      moved = -Infinity,
       start = 0,
       previous: Pose = 'idle'
+    function look(dx: number, dy: number) {
+      if (peaceful.current || state.current !== 'idle' || document.hidden) return
+      const target = gazeTarget(dx, dy)
+      x = target.x
+      y = target.y
+      moved = performance.now()
+    }
     function track(e: PointerEvent) {
       const box = el.getBoundingClientRect()
-      x = T.MathUtils.clamp(((e.clientX - box.left) / box.width - 0.5) * 2, -1, 1)
-      y = T.MathUtils.clamp(((e.clientY - box.top) / box.height - 0.5) * 2, -1, 1)
-      moved = performance.now()
+      if (box.width && box.height)
+        look((e.clientX - box.left) / box.width - 0.5, (e.clientY - box.top) / box.height - 0.36)
     }
     const draw = () => {
       const now = performance.now()
-      const active = now - moved < 1600
       const current = state.current
+      if (current !== 'idle' || peaceful.current) moved = -Infinity
+      const active = now - moved < 1800
       if (previous !== current) {
         previous = current
         start = now
@@ -92,10 +104,12 @@ export function Puppy({
               : 72,
       )
     }
-    window.addEventListener('pointermove', track)
+    const unsubscribe = floating ? window.kuro?.onGaze(look) : undefined
+    if (!unsubscribe) window.addEventListener('pointermove', track)
     draw()
     return () => {
       clearTimeout(timer)
+      unsubscribe?.()
       observer.disconnect()
       window.removeEventListener('pointermove', track)
       scene.traverse((obj) => {

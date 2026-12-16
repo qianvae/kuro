@@ -461,6 +461,8 @@ export function makeShiba(scene: T.Scene) {
     affection = 0,
     yaw = 0,
     pitch = 0,
+    glanceX = 0,
+    glanceY = 0,
     last = 0,
     closed = 0,
     hug = 0,
@@ -492,8 +494,14 @@ export function makeShiba(scene: T.Scene) {
     const chase = play * (1 - sleep)
     const aim = T.MathUtils.clamp(ball.x, -1, 1)
     const attention = (1 - sleep) * (1 - play) * (1 - affection)
-    yaw += (x * 0.39 * attention + aim * 0.62 * chase - yaw) * ease
-    pitch += (y * 0.218 * attention + (0.325 - 0.201 * ball.air) * chase - pitch) * ease
+    const eyeEase = 1 - Math.exp(-dt * 24)
+    glanceX += (x * attention + aim * chase - glanceX) * eyeEase
+    glanceY += (y * attention + chase * (1 - ball.air) - glanceY) * eyeEase
+    const neckEase = 1 - Math.exp(-dt * 5.8)
+    yaw += (x * 0.51 * attention + aim * 0.62 * chase - yaw) * (active ? ease : neckEase)
+    pitch +=
+      (y * 0.285 * attention + (0.325 - 0.201 * ball.air) * chase - pitch) *
+      (active ? ease : neckEase)
     breathPhase += dt * (2.43 - 0.89 * sleepy + 0.58 * chase)
     const inhale = breathing ? -Math.cos((elapsed * Math.PI) / 4) : Math.sin(breathPhase)
     const curiosity = pose === 'idle' ? Math.max(0, Math.cos(t * 0.48)) ** 16 : 0
@@ -552,8 +560,8 @@ export function makeShiba(scene: T.Scene) {
       eye.scale.y = Math.max(0.01, 1 - amount)
       eye.visible = amount < 0.83
       lid.visible = !eye.visible
-      eye.position.x = yaw * 0.041
-      eye.position.y = -pitch * 0.065
+      eye.position.x = glanceX * 0.022
+      eye.position.y = -glanceY * 0.017
       lid.scale.y = 1 - 2 * sleepy
       const twitch = g(((t + 2.4 * i) % 6.25) - 1, 0.193)
       ears[i].rotation.z =
