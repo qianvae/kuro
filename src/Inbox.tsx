@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
   BriefcaseBusiness,
@@ -7,7 +7,7 @@ import {
   Mail,
   Newspaper,
 } from 'lucide-react'
-import { api, useKuro, type Report } from './store'
+import { api, useKuro, type Report, type Letter } from './store'
 
 const names = { news: '技术资讯日报', jobs: '天津招聘周报' }
 
@@ -17,22 +17,45 @@ export function useUnread() {
   return mail.filter((m) => !read.has(m.id))
 }
 
-export function MailTip() {
+export function useDelivery(available: boolean) {
   const letters = useUnread()
-  const [hidden, hide] = useState<string>()
-  const next = letters[0]
-  if (!next || hidden === next.id) return null
+  const [deferred, defer] = useState<string[]>([])
+  const [finished, finish] = useState<string[]>([])
+  // Delivery order follows arrival, even when a delayed report carries an older date.
+  const next = letters.filter((item) => !deferred.includes(item.id)).sort((a, b) => b.at - a.at)[0]
+  const active = available && next && !finished.includes(next.id) ? next : undefined
+  useEffect(() => {
+    if (!active) return
+    const timer = setTimeout(() => finish((ids) => [...ids, active.id]), 15000)
+    return () => clearTimeout(timer)
+  }, [active?.id])
+  return { next, active, later: () => defer((ids) => [...ids, next.id]) }
+}
+
+export function MailTip({
+  next,
+  later,
+  count,
+}: {
+  next: Letter
+  later: () => void
+  count: number
+}) {
+  const Icon = next.kind === 'news' ? Newspaper : Mail
   return (
-    <aside className="alert">
+    <aside className={'alert mail-delivery ' + next.kind}>
       <strong>
-        <Mail size={16} />
+        <Icon size={18} />
         <span>
-          {names[next.kind]}到啦{letters.length > 1 ? ' · ' + letters.length + ' 封未读' : ''}
+          {names[next.kind]}到啦{count > 1 ? ' · ' + count + ' 封未读' : ''}
         </span>
       </strong>
+      <p>
+        {next.date} · {next.count} {next.kind === 'jobs' ? '个岗位' : '条资讯'}
+      </p>
       <div>
         <button onClick={() => api?.page('inbox', next.id)}>查看报告</button>
-        <button onClick={() => hide(next.id)}>稍后看</button>
+        <button onClick={later}>稍后看</button>
       </div>
     </aside>
   )

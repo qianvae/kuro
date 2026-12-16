@@ -32,7 +32,9 @@ export function Puppy({
   const stroke = useRef(strokes())
   const canvas = useRef<HTMLCanvasElement>(null)
   const [unsupported, setUnsupported] = useState(false)
-  const { quiet } = useKuro()
+  const { quiet, mail = [], readMail = [] } = useKuro()
+  const unread = useRef(false)
+  unread.current = mail.some((letter) => !readMail.includes(letter.id))
   const peaceful = useRef(quiet)
   peaceful.current = quiet
   const state = useRef(pose)
@@ -124,6 +126,7 @@ export function Puppy({
           elapsed / 1000,
           idle,
           now - sample < 95 ? speed : 0,
+          unread.current,
         )
         renderer.render(scene, camera)
         centers.set(el, center.project(camera))
@@ -159,6 +162,7 @@ export function Puppy({
       scene.traverse((obj) => {
         if (obj instanceof T.Mesh) {
           obj.geometry.dispose()
+          obj.material.map?.dispose()
           obj.material.dispose()
         }
       })
@@ -168,8 +172,17 @@ export function Puppy({
   return (
     <button
       className={'puppy ' + pose}
+      data-unread={unread.current || undefined}
       aria-label={
-        pose === 'play' ? '再抛一次' : pose === 'sleep' ? '叫醒' + petName : '摸摸' + petName
+        pose === 'jobs'
+          ? '接收天津招聘周报'
+          : pose === 'news'
+            ? '接收技术资讯日报'
+            : pose === 'play'
+              ? '再抛一次'
+              : pose === 'sleep'
+                ? '叫醒' + petName
+                : '摸摸' + petName
       }
       onPointerMove={(e) => {
         const box = e.currentTarget.getBoundingClientRect()

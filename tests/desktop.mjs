@@ -61,7 +61,16 @@ try {
   await pet.screenshot({ path: '/private/tmp/kuro-pet.png', omitBackground: true })
   const btn = (p, n) => p.getByRole('button', { name: n, exact: true }).first()
   const click = (n) => btn(home, n).click()
-  await btn(pet, '查看报告').click()
+  await pet.locator('.puppy.jobs[data-unread]').waitFor()
+  await pet.screenshot({ path: '/private/tmp/kuro-envelope.png', omitBackground: true })
+  await btn(pet, '稍后看').click()
+  await pet.locator('.puppy.idle[data-unread]').waitFor()
+  assert.equal(await pet.locator('.mail-delivery').count(), 0)
+  await home
+    .locator('nav')
+    .getByRole('button', { name: /收件箱/ })
+    .click()
+  await home.locator('.envelope.jobs').click()
   await home.getByText('本周没有新岗位').waitFor()
   await pet.locator('aside').waitFor({ state: 'hidden' })
   await click('返回收件箱')
@@ -87,7 +96,8 @@ try {
   await pet.screenshot({ path: '/private/tmp/kuro-mail-tip.png', omitBackground: true })
   await home.locator('.envelope.news i').waitFor()
   await home.screenshot({ path: '/private/tmp/kuro-mail.png' })
-  await btn(pet, '查看报告').click()
+  await btn(pet, '接收技术资讯日报').click()
+  await pet.locator('.puppy[data-unread]').waitFor({ state: 'hidden' })
   await home.getByText('框架更新').waitFor()
   assert.equal(await home.getByText('本期暂无新资讯').count(), 2)
   assert.equal(await home.locator('.story button').getAttribute('title'), 'https://example.org/')
@@ -97,6 +107,13 @@ try {
   await home.locator('.envelope.jobs').waitFor()
   assert.equal(await home.locator('.envelope i').count(), 0)
   await click('小窝')
+  for (const kind of ['jobs', 'news']) {
+    await (await app.browserWindow(pet)).evaluate((win, k) => win.webContents.send('play', k), kind)
+    await pet.locator('.puppy.' + kind).waitFor()
+    await pet.locator('.puppy').click()
+    await pet.locator('.puppy.idle').waitFor()
+  }
+  assert.equal(await pet.evaluate(() => window.kuro.read().mail.length), 2)
   // Only reversals over the head count, without holding down the drag button.
   const dog = await pet.locator('.puppy').boundingBox()
   const pass = (fraction) =>

@@ -147,6 +147,14 @@ async function start() {
       { label: '晨间简报', click: () => open('morning') },
       { label: '我的任务', click: () => open('tasks') },
       { label: '收件箱', click: () => open('inbox') },
+      {
+        label: '试试送信',
+        enabled: state.visible,
+        submenu: [
+          { label: '叼信封', click: () => pet.webContents.send('play', 'jobs') },
+          { label: '叼报纸', click: () => pet.webContents.send('play', 'news') },
+        ],
+      },
       { label: '生活提醒', click: () => open('reminders') },
       { type: 'separator' },
       {
@@ -312,7 +320,7 @@ async function start() {
     broadcast()
   })
   ipcMain.on('page', (_, page, id) => open(page, id))
-  ipcMain.on('play', () => pet.webContents.send('play'))
+  ipcMain.on('play', () => pet.webContents.send('play', 'hug'))
   ipcMain.on('menu', () => menu().popup({ window: pet }))
   ipcMain.on('hit', (_, on) => {
     interactive = on

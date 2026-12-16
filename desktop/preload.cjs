@@ -17,6 +17,6 @@ contextBridge.exposeInMainWorld('kuro', {
     ipc.on('gaze', listen)
     return () => ipc.off('gaze', listen)
   },
-  onPlay: (fn) => ipc.on('play', () => fn()),
+  onPlay: (fn) => ipc.on('play', (_, pose) => fn(pose)),
   play: () => ipc.send('play'),
 })

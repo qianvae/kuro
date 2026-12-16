@@ -47,7 +47,7 @@ import {
   validMorning,
   weatherCity,
 } from '../desktop/briefing.mjs'
-import { Inbox, MailTip, useUnread } from './Inbox'
+import { Inbox, MailTip, useDelivery, useUnread } from './Inbox'
 import { chime } from './chime'
 import { defaultVolume, petName } from '../desktop/state.mjs'
 import { parseTask } from './taskText.mjs'
@@ -149,14 +149,17 @@ function Alert() {
   )
 }
 function Floating() {
-  const { size, alerts, quiet, morningUntil } = useKuro()
+  const { size, alerts, quiet, morningUntil, visible } = useKuro()
   const unread = useUnread()
   const { pose, play, touch, stroke, since } = usePose()
   const [tip, showTip] = useState(true)
   const [carrying, carry] = useState(false)
+  const preview = pose === 'news' || pose === 'jobs'
+  const canDeliver = visible && !preview && !quiet && !alerts.length && !morningUntil
+  const { next, active, later } = useDelivery(canDeliver && pose === 'idle' && !carrying)
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   useEffect(() => {
-    api?.onPlay(() => play('hug'))
+    api?.onPlay((kind) => play(kind, kind === 'hug' ? 2300 : 6500))
     const timer = setTimeout(() => showTip(false), 7500)
     let hit = false
     function detect(e: MouseEvent) {
@@ -190,7 +193,11 @@ function Floating() {
     drag.current = null
     api?.move('end')
     carry(false)
-    if (!moved && !cancel) touch()
+    if (!moved && !cancel) {
+      if (preview) play(null)
+      else if (active) api?.page('inbox', active.id)
+      else touch()
+    }
   }
   return (
     <div
@@ -201,8 +208,12 @@ function Floating() {
       }}
     >
       <Alert />
-      {!alerts.length && !quiet && (morningUntil ? <MorningTip /> : <MailTip />)}
-      {!alerts.length && !morningUntil && !unread.length && tip && (
+      {!alerts.length && !quiet && morningUntil && <MorningTip />}
+      {canDeliver && next && <MailTip next={next} later={later} count={unread.length} />}
+      {preview && !alerts.length && !morningUntil && (
+        <small>试送{pose === 'jobs' ? '信封' : '报纸'} · 点我收起</small>
+      )}
+      {!preview && !alerts.length && !morningUntil && !unread.length && tip && (
         <small>
           {pose === 'idle' && !quiet
             ? '来回划过头顶摸摸我 · 双击打开小窝'
@@ -234,7 +245,7 @@ function Floating() {
       >
         <Puppy
           floating
-          pose={carrying ? 'drag' : pose}
+          pose={carrying ? 'drag' : (active?.kind ?? pose)}
           since={since}
           onPat={touch}
           onStroke={stroke}

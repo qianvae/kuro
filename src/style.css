@@ -983,3 +983,22 @@ nav i {
     gap: 1px;
   }
 }
+
+.mail-delivery p {
+  font-size: 13px;
+  margin: 6px 0 0;
+  color: var(--sub);
+}
+.mail-delivery.jobs svg {
+  color: #c4742a;
+}
+.mail-delivery.news svg {
+  color: #348071;
+}
+.mail-delivery.news button:first-child {
+  background: #cdeada;
+}
+.puppy.jobs,
+.puppy.news {
+  cursor: pointer;
+}

@@ -4,6 +4,7 @@ import { chime } from './chime'
 export type Task = { id: string; title: string; due: number; done: boolean; fired: boolean }
 export type Page = 'morning' | 'home' | 'tasks' | 'reminders' | 'mood' | 'settings' | 'inbox'
 export type Letter = {
+  at: number
   id: string
   date: string
   kind: 'news' | 'jobs'
@@ -58,7 +59,7 @@ declare global {
       menu: () => void
       hit: (on: boolean) => void
       onGaze: (fn: (x: number, y: number) => void) => () => void
-      onPlay: (fn: () => void) => void
+      onPlay: (fn: (pose: 'hug' | 'jobs' | 'news') => void) => void
       play: () => void
     }
   }
