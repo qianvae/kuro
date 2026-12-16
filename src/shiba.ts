@@ -17,6 +17,7 @@ export type Pose =
   | 'drag'
   | 'breathe'
   | 'cheer'
+  | 'notice'
   | 'play'
 function group(parent: T.Object3D, x = 0, y = 0, z = 0) {
   const g = new T.Group()
@@ -543,6 +544,10 @@ export function makeShiba(scene: T.Scene) {
     mail += (Number(delivering) - mail) * ease
     // Three short bounds toward the viewer, then settle with the paper held by its fold.
     const run = delivering ? smooth(elapsed, 0.04, 0.25) * (1 - smooth(elapsed, 1.16, 1.65)) : 0
+    const notice =
+      pose === 'notice' ? smooth(elapsed, 0, 0.28) * (1 - smooth(elapsed, 1.56, 2.1)) : 0
+    const spin = pose === 'cheer' ? smooth(elapsed, 0.18, 1.32) : 0
+    const skip = Math.sin(spin * Math.PI)
     const stride = 4 * Math.PI * elapsed
     const bound = run * Math.abs(Math.sin(stride))
     const happy = pose === 'belly' || pose === 'pat' || pose === 'hug' || pose === 'cheer'
@@ -594,7 +599,13 @@ export function makeShiba(scene: T.Scene) {
     dog.rotation.x = -1.43 * belly
     dog.rotation.z = sway
     dog.rotation.y =
-      -0.166 + yaw * 0.207 - 0.314 * settle + chase * 0.166 + 1.245 * belly + 0.16 * mail
+      -0.166 +
+      yaw * 0.207 -
+      0.314 * settle +
+      chase * 0.166 +
+      1.245 * belly +
+      0.16 * mail +
+      2 * Math.PI * spin
     dog.position.x = offset + 1.285 * belly + 1.73 * Math.sin(sway)
     dog.position.z = 0.51 * belly
     dog.position.y =
@@ -602,7 +613,7 @@ export function makeShiba(scene: T.Scene) {
       0.12 * Math.sin(Math.PI * belly) +
       held * 0.31 +
       0.077 * bound +
-      (pose === 'cheer' ? 0.084 * Math.abs(Math.sin(t * 8)) : 0)
+      0.122 * skip * Math.abs(Math.sin(elapsed * 11))
     body.position.set(
       0,
       0.826 +
@@ -636,7 +647,8 @@ export function makeShiba(scene: T.Scene) {
       0.018 * Math.sin(t * 2) * (1 - sleep) -
       0.062
     head.rotation.z =
-      0.073 +
+      0.073 -
+      notice * 0.22 +
       0.07 * run * Math.sin(stride) -
       sway * 0.61 -
       0.238 * curiosity -
@@ -664,7 +676,8 @@ export function makeShiba(scene: T.Scene) {
       0.109 + 0.672 * sleep + 0.162 * pounce + 0.52 * bow + 0.17 * sniff,
     )
     retracted += (Number(sleepy > 0.22 || breathing) - retracted) * ease
-    moveJaw(Math.max(retracted, mail), t, yawn)
+    const call = notice * (g(elapsed - 0.45, 0.13) + g(elapsed - 0.92, 0.13))
+    moveJaw(Math.max(retracted, mail), t, Math.max(yawn, call * 0.65))
     showPost(parcel, unread, t, mail, bound)
     tag.rotation.z =
       0.77 * sway +
@@ -673,14 +686,16 @@ export function makeShiba(scene: T.Scene) {
       0.23 * aim * chase
     tag.position.z = 0.768 - 0.35 * settle
     tag.visible = settle + bow < 0.39
-    wag += dt * (6.15 + 4.6 * mail + 6 * affection + 5.85 * chase)
+    wag += dt * (6.15 + 5.4 * notice + 4.6 * mail + 6 * affection + 5.85 * chase)
     tail.position.set(0.34 - 0.061 * settle, -0.561 + 0.263 * settle, -0.401 - 0.154 * settle)
     tail.position.y += 0.47 * bow
     // Curl the tail behind the haunch as the dog steps toward the right edge.
     tail.rotation.y = 1.93 * Math.max(0, offset) + 2.45 * Math.max(0, sway)
     tail.rotation.z =
       0.011 +
-      Math.sin(wag) * (0.116 + 0.125 * mail + 0.134 * affection + 0.135 * chase) * (1 - sleep) -
+      Math.sin(wag) *
+        (0.116 + 0.16 * notice + 0.125 * mail + 0.134 * affection + 0.135 * chase) *
+        (1 - sleep) -
       0.232 * settle -
       0.24 * held
     tail.rotation.x = 0.163 * Math.sin(wag * 0.61) * (1 - sleep) - 0.165 * settle
@@ -713,8 +728,9 @@ export function makeShiba(scene: T.Scene) {
           (s === facing ? 0.61 * scratch + 0.14 * rub : 0))
       ears[i].rotation.x = 0.1 + 0.083 * Math.sin(t * 2 + i) * (1 - sleep) + 0.074 * twitch
       const { arm, foot, hip, back } = paws[i]
-      const trot = run * Math.max(0, s * Math.sin(stride))
-      const rearStep = run * Math.max(0, -s * Math.sin(stride))
+      const wave = i === 0 ? notice * (0.92 + 0.08 * Math.sin(t * 13)) : 0
+      const trot = (run + skip) * Math.max(0, s * Math.sin(stride))
+      const rearStep = (run + skip) * Math.max(0, -s * Math.sin(stride))
       const dangle = held * Math.sin(5.4 * t + i * Math.PI)
       back.rotation.x = 0.52 * held + 0.21 * dangle
       back.position.y = -0.374 - 0.049 * held
@@ -741,6 +757,7 @@ export function makeShiba(scene: T.Scene) {
       arm.rotation.order = 'XYZ'
       arm.rotation.x =
         -reach -
+        1.5 * wave -
         0.57 * trot -
         1.81 * hug -
         0.15 * held +
@@ -750,14 +767,20 @@ export function makeShiba(scene: T.Scene) {
         0.21 * pedal -
         swat * 0.826
       arm.rotation.z =
-        s * (0.718 * hug + 0.129 * held + 0.133 * settle + 0.15 * cushion + 0.468 * swat) +
+        s *
+          (0.33 * wave +
+            0.718 * hug +
+            0.129 * held +
+            0.133 * settle +
+            0.15 * cushion +
+            0.468 * swat) +
         step.x * stroll -
         offset
       // Solve the shoulder height from the wrist offset so a planted paw
       // stays at ground level as the spine rotates and the foreleg extends.
       wrist.copy(foot.position).applyQuaternion(arm.quaternion)
       const grounded = 0.115 - wrist.y
-      const lifted = Math.max(hug, held, belly, Math.min(1, swat * 2))
+      const lifted = Math.max(wave, hug, held, belly, Math.min(1, swat * 2))
       arm.position.set(
         s * (0.303 + 0.039 * settle),
         T.MathUtils.lerp(grounded, 1.002 + 0.085 * held - 0.123 * chase - 0.098 * belly, lifted) -

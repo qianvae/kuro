@@ -30,16 +30,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import {
-  api,
-  floating,
-  send,
-  useKuro,
-  type Page,
-  type Task,
-  type Activity,
-  type Report,
-} from './store'
+import { api, floating, send, useKuro, type Page, type Activity, type Report } from './store'
 import { Briefing, MorningTip } from './Briefing'
 import {
   dayKey as localDay,
@@ -86,7 +77,10 @@ function when(n: number, full = false) {
   )
 }
 function usePose() {
-  const { quiet, activity } = useKuro()
+  const { quiet, activity, tasks, alerts } = useKuro()
+  const lastTasks = useRef(tasks)
+  const alertId = alerts[0]?.task ? alerts[0].id : undefined
+  const lastAlert = useRef(alertId)
   const mode = activity?.name ?? (quiet ? 'sleep' : 'idle')
   const [action, act] = useState<Pose | null>(null)
   const timer = useRef(0)
@@ -104,6 +98,19 @@ function usePose() {
   useEffect(() => {
     if (activity?.since !== undefined) play(null)
   }, [activity?.since])
+  // React to transitions only, including completion from a bubble or the briefing.
+  useEffect(() => {
+    const due = alertId && lastAlert.current !== alertId
+    const before = lastTasks.current
+    lastTasks.current = tasks
+    lastAlert.current = alertId
+    if (quiet || mode !== 'idle' || (action && action !== 'notice')) return
+    if (due) play('notice', 2200)
+    else {
+      const pending = new Set(before.filter((t) => !t.done).map((t) => t.id))
+      if (tasks.some((t) => t.done && pending.has(t.id))) play('cheer', 1950)
+    }
+  }, [tasks, alertId, quiet, mode])
   function choose(name: Activity) {
     send('activity', undefined, name)
   }
@@ -282,7 +289,7 @@ function Face({ i }: { i: number }) {
     </svg>
   )
 }
-function TaskList({ home, add, cheer }: { home: boolean; add: () => void; cheer: () => void }) {
+function TaskList({ home, add }: { home: boolean; add: () => void }) {
   const { tasks } = useKuro()
   const filtered = tasks.filter(
     (t) => !home || !t.due || localDay(new Date(t.due)) <= localDay(new Date()),
@@ -290,10 +297,6 @@ function TaskList({ home, add, cheer }: { home: boolean; add: () => void; cheer:
   const sorted = [...filtered].sort(
     (a, b) => Number(a.done) - Number(b.done) || (a.due || Infinity) - (b.due || Infinity),
   )
-  function finish(t: Task) {
-    send('done', t.id)
-    if (!t.done) cheer()
-  }
   return (
     <section className="card tasks">
       <div className="row">
@@ -328,7 +331,7 @@ function TaskList({ home, add, cheer }: { home: boolean; add: () => void; cheer:
                 role="checkbox"
                 aria-checked={t.done}
                 aria-label={t.title}
-                onClick={() => finish(t)}
+                onClick={() => send('done', t.id)}
                 className="check"
               >
                 {t.done && <Check size={15} />}
@@ -892,16 +895,7 @@ function Panel() {
           </div>
         )}
         <div className="grid">
-          {(home || page === 'tasks') && (
-            <TaskList
-              home={home}
-              add={() => show(true)}
-              cheer={() => {
-                play('cheer')
-                api?.play()
-              }}
-            />
-          )}
+          {(home || page === 'tasks') && <TaskList home={home} add={() => show(true)} />}
           {(home || page === 'mood') && (
             <MoodCard
               home={home}
