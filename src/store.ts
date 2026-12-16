@@ -32,6 +32,7 @@ export type State = {
   loginStatus?: { enabled: boolean; pending?: boolean; error?: boolean }
   mail?: Letter[]
   readMail?: string[]
+  starredMail?: string[]
   activity?: { name: Activity; since: number }
   tasks: Task[]
   moods: { mood: number; at: number }[]

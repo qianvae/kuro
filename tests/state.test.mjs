@@ -111,3 +111,16 @@ test('再抛一次重新计时，结束后保留安静设置，重新启动不�
   assert.equal(done.quiet, true)
   assert.deepEqual(snapshot(next), quiet)
 })
+
+test('收藏独立于已读状态，批量已读只处理当次列表，重启保留收藏', () => {
+  const id = 'jobs-2026-12-14'
+  const star = { type: 'starMail', id }
+  const saved = snapshot(update(initial(), star))
+  assert.deepEqual(saved.starredMail, [id])
+  assert.equal(saved.readMail, undefined)
+  const read = update(saved, { type: 'readBatch', value: [id, id, 'news-2026-12-15', 'bad'] })
+  assert.deepEqual(read.readMail, [id, 'news-2026-12-15'])
+  assert.deepEqual(read.starredMail, [id])
+  assert.deepEqual(update(read, star).starredMail, [])
+  assert.equal(update(read, { type: 'readBatch', value: [id] }), read)
+})

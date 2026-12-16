@@ -73,6 +73,23 @@ export function update(state, action, now = Date.now()) {
     case 'sound':
       s.sound = !!value
       break
+    case 'starMail': {
+      if (!id || !/^(jobs|news)-\d{4}-\d{2}-\d{2}$/.test(id)) return state
+      const starred = new Set(s.starredMail)
+      if (starred.has(id)) starred.delete(id)
+      else starred.add(id)
+      s.starredMail = [...starred]
+      break
+    }
+    case 'readBatch': {
+      if (!Array.isArray(value)) return state
+      const ids = value.filter(
+        (id) => typeof id === 'string' && /^(jobs|news)-\d{4}-\d{2}-\d{2}$/.test(id),
+      )
+      s.readMail = [...new Set([...(s.readMail ?? []), ...ids])]
+      if (s.readMail.length === (state.readMail?.length ?? 0)) return state
+      break
+    }
     case 'readMail':
       if (!id || s.readMail?.includes(id)) return state
       s.readMail = [...(s.readMail ?? []), id]

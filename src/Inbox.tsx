@@ -6,8 +6,10 @@ import {
   ExternalLink,
   Mail,
   Newspaper,
+  Star,
+  MailCheck,
 } from 'lucide-react'
-import { api, useKuro, type Report, type Letter } from './store'
+import { api, send, useKuro, type Report, type Letter } from './store'
 
 const names = { news: '技术资讯日报', jobs: '天津招聘周报' }
 
@@ -61,6 +63,21 @@ export function MailTip({
   )
 }
 
+function StarButton({ id }: { id: string }) {
+  const starred = useKuro().starredMail?.includes(id) ?? false
+  return (
+    <button
+      className="mail-star"
+      aria-pressed={starred}
+      aria-label={starred ? '取消收藏' : '收藏报告'}
+      title={starred ? '取消收藏' : '收藏报告'}
+      onClick={() => send('starMail', id)}
+    >
+      <Star size={18} fill={starred ? 'currentColor' : 'none'} />
+    </button>
+  )
+}
+
 function Reading({ report }: { report: Report }) {
   const [failed, setFailed] = useState<number>()
   const news = report.kind === 'news'
@@ -69,6 +86,7 @@ function Reading({ report }: { report: Report }) {
       <h2>
         {names[report.kind]}
         <time>{report.date}</time>
+        <StarButton id={report.id} />
       </h2>
       <div className="digest">{report.summary}</div>
       {(news ? ['AI', '前端', 'Node.js'] : ['岗位详情']).map((section) => {
@@ -104,8 +122,15 @@ function Reading({ report }: { report: Report }) {
 }
 
 export function Inbox({ report }: { report: Report | null | undefined }) {
-  const { mail = [], readMail = [] } = useKuro()
+  const { mail = [], readMail = [], starredMail = [] } = useKuro()
   const unread = useUnread()
+  const [filter, setFilter] = useState('全部')
+  const list =
+    filter === '未读'
+      ? unread
+      : filter === '收藏'
+        ? mail.filter((m) => starredMail.includes(m.id))
+        : mail
   if (report !== undefined)
     return (
       <section className="card inbox">
@@ -125,6 +150,35 @@ export function Inbox({ report }: { report: Report | null | undefined }) {
         <Mail />
         收件箱{unread.length > 0 && <span className="count">{unread.length} 封未读</span>}
       </h2>
+      {!!mail.length && (
+        <div className="mail-filters">
+          {['全部', '未读', '收藏'].map((label) => (
+            <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>
+              {label}
+            </button>
+          ))}
+          {!!unread.length && (
+            <button
+              className="read-all"
+              onClick={() =>
+                send(
+                  'readBatch',
+                  undefined,
+                  unread.map((m) => m.id),
+                )
+              }
+            >
+              <MailCheck size={16} />
+              全部已读
+            </button>
+          )}
+        </div>
+      )}
+      {!!mail.length && !list.length && (
+        <div className="empty">
+          {filter === '收藏' ? '点击星标，把想留着看的报告收藏在这里。' : '来信都读完啦。'}
+        </div>
+      )}
       {!mail.length && (
         <div className="empty">
           <Mail size={34} />
@@ -132,23 +186,26 @@ export function Inbox({ report }: { report: Report | null | undefined }) {
           <span>天津招聘周报和技术资讯日报到了，我会提醒你。</span>
         </div>
       )}
-      {mail.map(({ id, kind, date, summary, count }) => {
+      {list.map(({ id, kind, date, summary, count }) => {
         const Icon = kind === 'news' ? Newspaper : BriefcaseBusiness
         return (
-          <button className={'envelope ' + kind} key={id} onClick={() => api?.page('inbox', id)}>
-            <Icon size={22} />
-            <span>
-              <strong>
-                {names[kind]}
-                {!readMail.includes(id) && <i aria-label="未读" />}
-              </strong>
-              <time>
-                {date} · {count} {kind === 'news' ? '条资讯' : '个岗位'}
-              </time>
-              <span>{summary}</span>
-            </span>
-            <ChevronRight size={18} />
-          </button>
+          <div className="mail-row" key={id}>
+            <button className={'envelope ' + kind} onClick={() => api?.page('inbox', id)}>
+              <Icon size={22} />
+              <span>
+                <strong>
+                  {names[kind]}
+                  {!readMail.includes(id) && <i aria-label="未读" />}
+                </strong>
+                <time>
+                  {date} · {count} {kind === 'news' ? '条资讯' : '个岗位'}
+                </time>
+                <span>{summary}</span>
+              </span>
+              <ChevronRight size={18} />
+            </button>
+            <StarButton id={id} />
+          </div>
         )
       })}
     </section>

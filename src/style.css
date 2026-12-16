@@ -887,12 +887,55 @@ nav i {
 .inbox .empty svg {
   color: #df9544;
 }
+.mail-filters,
+.mail-row {
+  display: flex;
+  align-items: center;
+}
+.mail-filters {
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.mail-filters button {
+  padding: 7px 15px;
+  border-radius: 16px;
+  color: #7a6b5c;
+}
+.mail-filters button[aria-pressed='true'] {
+  background: #ffedc1;
+  color: #7c4b19;
+  font-weight: 600;
+}
+.mail-filters .read-all {
+  margin-left: auto;
+  gap: 6px;
+  font-size: 13px;
+}
+.mail-row {
+  border-top: 1px solid var(--line);
+  gap: 6px;
+}
+.mail-star {
+  color: #aa9d8c;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+.mail-star:hover {
+  background: #fff0cb;
+}
+.mail-star[aria-pressed='true'] {
+  color: #df9127;
+}
+.letter h2 .mail-star {
+  margin-left: auto;
+}
 .envelope {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   gap: 16px;
   text-align: left;
   padding: 20px 10px;
-  border-top: 1px solid var(--line);
 }
 .envelope:hover {
   background: #fdfaf4;
