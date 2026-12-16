@@ -106,3 +106,17 @@ export function suspension() {
     return { lift, angle, cushion }
   }
 }
+
+// 单击动作只取决于姿势和已经播放的秒数。用平滑的起落段包住摆动，帧率变化时仍会按时落爪、收耳。
+// 左右用带符号的权重表示，骨架可以从正负判断是哪一侧，从绝对值取得动作幅度。
+export function touchMotion(pose, elapsed) {
+  const envelope = (up, hold, end) => ramp(elapsed, 0, up) * (1 - ramp(elapsed, hold, end))
+  const side = (left, right) => (pose === left ? -1 : pose === right ? 1 : 0)
+  const ear = side('ear-left', 'ear-right') * envelope(0.21, 0.91, 1.43)
+  const paw = side('paw-left', 'paw-right') * envelope(0.37, 1.31, 1.85)
+  const wag = pose === 'wag' ? envelope(0.32, 1.34, 2) : 0
+  // 打喷嚏先抬头吸气，再快速点头。回到原位用更长的时间，避免鼻子突然停住。
+  const inhale = pose === 'sneeze' ? envelope(0.36, 0.43, 0.6) : 0
+  const achoo = pose === 'sneeze' ? ramp(elapsed, 0.43, 0.59) * (1 - ramp(elapsed, 0.66, 1.1)) : 0
+  return { ear, paw, wag, inhale, achoo }
+}

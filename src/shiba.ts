@@ -1,14 +1,15 @@
 /**
  * 大壮的模型和骨架动画。前半段是零件工厂，第一次读建议先跳到 makeShiba 查看父子关系，再按部位回看。
  * 局部坐标里 X 向右、Y 向上、Z 朝向正面，长度用场景单位，旋转用弧度。左右部件用 s = -1 或 1 镜像生成。
- * makeShiba 返回的函数每帧调整已有节点，表情、关节、道具和阴影共享这一帧的动作进度。
+ * makeShiba 返回的 animate 函数每帧调整已有节点，表情、关节、道具和阴影共享这一帧的动作进度。
  */
 import { post } from './post'
 import { makeBall } from './ball'
 import * as T from 'three'
 import { coat, point, smooth, gauss as g, color, black, ivory, ginger } from './coat'
 
-import { steps, suspension, type idleClock } from './motion.mjs'
+import { touchMap, type Reaction } from './touch'
+import { steps, suspension, touchMotion, type idleClock } from './motion.mjs'
 
 const sides = [-1, 1]
 // 窗口选出的主要姿势。闲时的伸懒腰等小动作独立由 habit 描述，消息道具复用收件箱的 jobs 和 news 类型。
@@ -16,8 +17,7 @@ export type Pose =
   | 'jobs'
   | 'news'
   | 'idle'
-  | 'belly'
-  | 'pat'
+  | Reaction
   | 'hug'
   | 'sleep'
   | 'drag'
@@ -287,7 +287,7 @@ function muzzle(head: T.Group) {
     0.009,
   )
   seam.scale.x = 0.82
-  return (retracted: number, t: number, yawn: number) => {
+  function moveJaw(retracted: number, t: number, yawn: number) {
     mouth.morphTargetInfluences![1] = yawn * (1 - retracted)
     tongue.rotation.x = 0.59 + 0.43 * yawn
     mouth.morphTargetInfluences![0] = retracted
@@ -296,6 +296,7 @@ function muzzle(head: T.Group) {
     tongue.position.y = -0.439 + 0.051 * retracted - 0.158 * yawn
     tongue.position.z = front(0, -0.401) + 0.021 - 0.1 * retracted - 0.17 * yawn
   }
+  return { moveJaw, nose }
 }
 // 用一条样条曲线定义卷尾中心线。沿曲线取点和切线，再展开横截面，让毛流沿尾巴方向生长。
 function addTail(body: T.Group) {
@@ -463,7 +464,8 @@ export function makeShiba(scene: T.Scene) {
   skull(head)
   const ears = sides.map((s) => addEar(head, s))
   const eyes = sides.map((s) => addEye(head, s))
-  const moveJaw = muzzle(head)
+  const { moveJaw, nose } = muzzle(head)
+  const touches = touchMap({ head, ears, nose, chest, paws, tail })
   const shadow = new T.Mesh(
     new T.PlaneGeometry(3, 0.68),
     new T.ShaderMaterial({
@@ -509,7 +511,6 @@ export function makeShiba(scene: T.Scene) {
     ballTime = 0,
     wag = 0,
     breathPhase = 0
-  const headCenter = new T.Vector3()
   const faceUp = new T.Quaternion()
   const relaxed = new T.Quaternion().setFromEuler(new T.Euler(-0.36, 0.23, 1.15))
   let rolling = 0
@@ -520,7 +521,7 @@ export function makeShiba(scene: T.Scene) {
     stroll = 0,
     walkAge = 0,
     facing = 1
-  return (
+  function animate(
     t: number,
     pose: Pose,
     x: number,
@@ -529,7 +530,7 @@ export function makeShiba(scene: T.Scene) {
     habit?: ReturnType<ReturnType<typeof idleClock>>,
     speed = 0,
     unread = false,
-  ) => {
+  ) {
     // t、elapsed 和 dt 的单位都是秒，分别表示页面计时、当前动作进度和帧间隔。
     // 限制单步跨度，避免窗口长时间隐藏后，一帧就把所有弹簧和姿势过渡推进很远。
     const dt = Math.min(Math.max(0, t - last), 0.15)
@@ -556,6 +557,9 @@ export function makeShiba(scene: T.Scene) {
     const bob = stroll * (gait.feet[0].lift + gait.feet[1].lift)
     rolling = T.MathUtils.clamp(rolling + (pose === 'belly' ? dt : -dt) / 0.84, 0, 1)
     const belly = smooth(rolling, 0, 1)
+    const touch = touchMotion(pose, elapsed)
+    // 抖耳时头向同一侧歪，握爪时略向另一侧倾。尾巴在画面右侧，回头看时身体只转一小部分。
+    const tilt = -0.32 * touch.ear + 0.15 * touch.paw
     const delivering = pose === 'news' || pose === 'jobs'
     if (delivering) parcel = pose
     mail += (Number(delivering) - mail) * ease
@@ -607,6 +611,7 @@ export function makeShiba(scene: T.Scene) {
           breathing ||
           yawn > 0.36 ||
           scratch > 0.44 ||
+          touch.achoo > 0.24 ||
           bow > 0.6,
       ) -
         closed) *
@@ -623,6 +628,7 @@ export function makeShiba(scene: T.Scene) {
       chase * 0.166 +
       1.245 * belly +
       0.16 * mail +
+      0.23 * touch.wag +
       2 * Math.PI * spin
     dog.position.x = offset + 1.285 * belly + 1.73 * Math.sin(sway)
     dog.position.z = 0.51 * belly
@@ -651,10 +657,15 @@ export function makeShiba(scene: T.Scene) {
       0.066 * Math.sin(t * 1.35) * (1 - sleep) +
       0.074 +
       0.205 * sleep +
-      0.48 * turn -
+      0.48 * turn +
+      0.96 * touch.wag +
+      0.17 * touch.ear -
       0.27 * facing * scratch
     head.rotation.x =
       pitch -
+      0.28 * touch.inhale +
+      0.44 * touch.achoo +
+      0.19 * touch.wag -
       0.081 * mail +
       0.036 * bound -
       0.37 * yawn +
@@ -665,7 +676,8 @@ export function makeShiba(scene: T.Scene) {
       0.018 * Math.sin(t * 2) * (1 - sleep) -
       0.062
     head.rotation.z =
-      0.073 -
+      0.073 +
+      tilt -
       notice * 0.22 +
       0.07 * run * Math.sin(stride) -
       sway * 0.61 -
@@ -683,7 +695,9 @@ export function makeShiba(scene: T.Scene) {
       2.051 +
         inhale * (breathing ? 0.064 : 0.014) -
         1.058 * sleep +
-        affection * 0.037 -
+        affection * 0.037 +
+        0.066 * touch.inhale -
+        0.206 * touch.achoo -
         0.162 * pounce -
         0.73 * bow -
         0.3 * sniff -
@@ -695,7 +709,9 @@ export function makeShiba(scene: T.Scene) {
     )
     retracted += (Number(sleepy > 0.22 || breathing) - retracted) * ease
     const call = notice * (g(elapsed - 0.45, 0.13) + g(elapsed - 0.92, 0.13))
-    moveJaw(Math.max(retracted, mail), t, Math.max(yawn, call * 0.65))
+    // 低头前收好舌头，抬头后再伸出，避免从上方看见舌头穿过下唇。
+    const sneeze = Math.min(1, touch.inhale + touch.achoo)
+    moveJaw(Math.max(retracted, mail, sneeze), t, Math.max(yawn, call * 0.65))
     showPost(parcel, unread, t, mail, bound)
     tag.rotation.z =
       0.77 * sway +
@@ -704,15 +720,21 @@ export function makeShiba(scene: T.Scene) {
       0.23 * aim * chase
     tag.position.z = 0.768 - 0.35 * settle
     tag.visible = settle + bow < 0.39
-    wag += dt * (6.15 + 5.4 * notice + 4.6 * mail + 6 * affection + 5.85 * chase)
+    wag += dt * (6.15 + 9 * touch.wag + 5.4 * notice + 4.6 * mail + 6 * affection + 5.85 * chase)
     tail.position.set(0.34 - 0.061 * settle, -0.561 + 0.263 * settle, -0.401 - 0.154 * settle)
     tail.position.y += 0.47 * bow
     // 向画面右侧迈步时把尾巴转到身后，避免超出正交相机的取景范围。
     tail.rotation.y = 1.93 * Math.max(0, offset) + 2.45 * Math.max(0, sway)
     tail.rotation.z =
       0.011 +
+      0.16 * touch.wag +
       Math.sin(wag) *
-        (0.116 + 0.16 * notice + 0.125 * mail + 0.134 * affection + 0.135 * chase) *
+        (0.116 +
+          0.295 * touch.wag +
+          0.16 * notice +
+          0.125 * mail +
+          0.134 * affection +
+          0.135 * chase) *
         (1 - sleep) -
       0.232 * settle -
       0.24 * held
@@ -723,7 +745,7 @@ export function makeShiba(scene: T.Scene) {
     shadow.position.x += 1.5 * sway
     for (let i = 0; i < 2; i++) {
       const s = sides[i]
-      const amount = Math.max(blink, closed)
+      const amount = Math.max(blink, closed, touch.achoo)
       const { eye, lid } = eyes[i]
       eye.scale.y = Math.max(0.01, 1 - amount)
       eye.visible = amount < 0.83
@@ -732,9 +754,12 @@ export function makeShiba(scene: T.Scene) {
       eye.position.y = -glanceY * 0.017
       lid.scale.y = 1 - 2 * sleepy
       const twitch = g(((t + 2.4 * i) % 6.25) - 1, 0.193)
+      // 只折下被碰到的那只耳朵。先折一次，随后小幅回弹两次。
+      const flick = Math.max(0, s * touch.ear) * (0.54 - 0.28 * Math.cos(16 * elapsed))
       ears[i].rotation.z =
         -s *
         (0.218 +
+          flick +
           0.33 * affection +
           0.446 * sleep +
           curiosity * 0.094 * i +
@@ -746,7 +771,10 @@ export function makeShiba(scene: T.Scene) {
           (s === facing ? 0.61 * scratch + 0.14 * rub : 0))
       ears[i].rotation.x = 0.1 + 0.083 * Math.sin(t * 2 + i) * (1 - sleep) + 0.074 * twitch
       const { arm, foot, hip, back } = paws[i]
-      const wave = i === 0 ? notice * (0.92 + 0.08 * Math.sin(t * 13)) : 0
+      const shake = Math.max(0, s * touch.paw)
+      const wave =
+        (i === 0 ? notice * (0.92 + 0.08 * Math.sin(t * 13)) : 0) +
+        shake * (0.94 + 0.06 * Math.sin(elapsed * 12))
       const trot = (run + skip) * Math.max(0, s * Math.sin(stride))
       const rearStep = (run + skip) * Math.max(0, -s * Math.sin(stride))
       const dangle = held * Math.sin(5.4 * t + i * Math.PI)
@@ -787,6 +815,7 @@ export function makeShiba(scene: T.Scene) {
       arm.rotation.z =
         s *
           (0.33 * wave +
+            shake * (0.19 + 0.18 * Math.sin(elapsed * 10)) +
             0.718 * hug +
             0.129 * held +
             0.133 * settle +
@@ -809,6 +838,7 @@ export function makeShiba(scene: T.Scene) {
       )
       foot.rotation.x =
         0.64 * held -
+        0.31 * shake -
         0.11 * dangle +
         0.31 * cushion +
         0.62 * belly +
@@ -828,6 +858,6 @@ export function makeShiba(scene: T.Scene) {
       contact.back.position.x = offset + pawCenter.x + s * 0.068
       contact.back.position.y = -0.004 + 0.032 * settle
     }
-    return head.getWorldPosition(headCenter)
   }
+  return { animate, touches }
 }

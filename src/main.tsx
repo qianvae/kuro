@@ -46,7 +46,8 @@ import { Inbox, MailTip, useDelivery, useUnread } from './Inbox'
 import { chime } from './chime'
 import { defaultVolume, petName } from '../desktop/state.mjs'
 import { parseTask } from './taskText.mjs'
-import { Puppy, nearHead } from './Puppy'
+import { Puppy, pickPart } from './Puppy'
+import { reactions, type Reaction } from './touch'
 import { type Pose } from './shiba'
 import portrait from '../art/kuro.png'
 import './style.css'
@@ -119,15 +120,21 @@ function usePose() {
   function choose(name: Activity) {
     send('activity', undefined, name)
   }
-  function touch() {
+  const [replay, restart] = useState(0)
+  function touch(part: Reaction) {
     if (mode === 'sleep') choose('idle')
     else if (mode === 'play') choose('play')
-    else play('pat')
+    else {
+      // 翻身时再点一下就摸摸它，避免连续翻身。单击动作属于当前窗口，无需写盘或广播。
+      const reaction = action === 'belly' ? 'pat' : part
+      restart((n) => n + 1)
+      play(reaction, reactions[reaction][0])
+    }
   }
   function stroke(reaction: 'pat' | 'belly') {
     play(reaction, reaction === 'belly' ? 3600 : 1800)
   }
-  return { pose: action ?? mode, mode, play, touch, stroke, choose, since: activity?.since }
+  return { pose: action ?? mode, mode, replay, play, touch, stroke, choose, since: activity?.since }
 }
 // 两个窗口都展示队首提醒。点击时发送相同的 ID，主进程更新队列后，两边再一起显示下一条。
 function Alert() {
@@ -165,30 +172,28 @@ function Alert() {
 function Floating() {
   const { size, alerts, quiet, morningUntil, visible } = useKuro()
   const unread = useUnread()
-  const { pose, play, touch, stroke, since } = usePose()
+  const { pose, replay, play, touch, stroke, since } = usePose()
   const [tip, showTip] = useState(true)
   const [carrying, carry] = useState(false)
   const preview = pose === 'news' || pose === 'jobs'
   // 任务和生活提醒优先，其次是晨报，最后才是来信。气泡可以先展示，叼信动作还要等狗空闲。
   const canDeliver = visible && !preview && !quiet && !alerts.length && !morningUntil
   const { next, active, later } = useDelivery(canDeliver && pose === 'idle' && !carrying)
-  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const drag = useRef<{ x: number; y: number; moved: boolean; part: Reaction } | null>(null)
   useEffect(() => {
     api?.onPlay((kind) => play(kind, kind === 'hug' ? 2300 : 6500))
     const timer = setTimeout(() => showTip(false), 7500)
     let hit = false
-    // 透明像素也属于矩形窗口。用头部投影和躯干范围估算命中区域，并单独检查气泡，避免挡住下层应用。
+    // 点击和鼠标穿透共用关节投影。特殊姿势额外覆盖球、伸展的四肢等区域。
     // 只有命中结果变化时才跨进程通知主进程切换鼠标穿透。
     function detect(e: MouseEvent) {
       const puppy = document.querySelector('.puppy')!
-      const dog = puppy.getBoundingClientRect()
+      const { x: dx, y: dy, part } = pickPart(puppy, e)
       const down = puppy.classList.contains('sleep')
       const playing = puppy.classList.contains('play')
-      const dx = (e.clientX - dog.left) / dog.width - 0.5,
-        dy = (e.clientY - dog.top) / dog.height
       const inside =
         !!document.elementFromPoint(e.clientX, e.clientY)?.closest('aside') ||
-        nearHead(puppy.querySelector('canvas'), dx, dy) ||
+        !!part ||
         (down && Math.abs(dx + 0.08) < 0.28 && dy > 0.32 && dy < 0.91) ||
         (puppy.classList.contains('belly') && Math.abs(dx) < 0.42 && dy > 0.49 && dy < 0.94) ||
         (Math.abs(dx - 0.066) < 0.342 && dy > 0.594 && dy < 0.953) ||
@@ -207,14 +212,14 @@ function Floating() {
   // 鼠标释放、取消和丢失捕获都可能到这里。先清除拖动记录，重复到达的结束事件就不会再触发一次点击。
   function end(cancel = false) {
     if (!drag.current) return
-    const moved = drag.current.moved
+    const { moved, part } = drag.current
     drag.current = null
     api?.move('end')
     carry(false)
     if (!moved && !cancel) {
       if (preview) play(null)
       else if (active) api?.page('inbox', active.id)
-      else touch()
+      else touch(part)
     }
   }
   return (
@@ -234,7 +239,7 @@ function Floating() {
       {!preview && !alerts.length && !morningUntil && !unread.length && tip && (
         <small>
           {pose === 'idle' && !quiet
-            ? '来回划过头顶摸摸我 · 双击打开小窝'
+            ? '点点耳朵、鼻尖或爪子 · 双击打开小窝'
             : '双击打开小窝 · 右键看菜单'}
         </small>
       )}
@@ -244,7 +249,9 @@ function Floating() {
         onPointerDown={(e) => {
           if (!e.isPrimary || e.button !== 0) return
           e.currentTarget.setPointerCapture(e.pointerId)
-          drag.current = { x: e.screenX, y: e.screenY, moved: false }
+          // 按下时记住碰到的部位，松手后确认没有拖动才播放，避免狗在两次事件之间转头造成误判。
+          const { part } = pickPart(e.currentTarget, e)
+          drag.current = { x: e.screenX, y: e.screenY, moved: false, part: part ?? 'pat' }
           api?.move('start')
         }}
         onPointerMove={(e) => {
@@ -265,7 +272,8 @@ function Floating() {
           floating
           pose={carrying ? 'drag' : (active?.kind ?? pose)}
           since={since}
-          onPat={touch}
+          replay={replay}
+          onTouch={touch}
           onStroke={stroke}
         />
       </div>
@@ -750,7 +758,7 @@ function Panel() {
     return () => clearTimeout(timer)
   }, [confirmation])
   const [now, clock] = useState(new Date())
-  const { pose, play, mode, choose, touch, stroke, since } = usePose()
+  const { pose, replay, play, mode, choose, touch, stroke, since } = usePose()
   const [seconds, count] = useState(0)
   const { quiet } = useKuro()
   const h = now.getHours()
@@ -864,19 +872,17 @@ function Panel() {
                   ? '跟着我的节奏  ·  还剩 ' + Math.max(0, 56 - seconds) + ' 秒'
                   : pose === 'hug'
                     ? '给你一个大大的拥抱，辛苦啦。'
-                    : pose === 'belly'
-                      ? '肚皮也给你摸摸～'
-                      : pose === 'pat'
-                        ? '嘿嘿，再来回摸几下试试～'
-                        : pose === 'cheer'
-                          ? '又完成一件事，真棒！'
-                          : pose === 'sleep'
-                            ? '呼噜呼噜……摸摸头就能叫醒我。'
-                            : pose === 'play'
-                              ? '接住啦！点我再抛一次吧。'
-                              : quiet
-                                ? '我就在这里，安静地陪着你。'
-                                : '我是' + petName + '，今天也陪着你。'}
+                    : pose in reactions
+                      ? reactions[pose as Reaction][1]
+                      : pose === 'cheer'
+                        ? '又完成一件事，真棒！'
+                        : pose === 'sleep'
+                          ? '呼噜呼噜……摸摸头就能叫醒我。'
+                          : pose === 'play'
+                            ? '接住啦！点我再抛一次吧。'
+                            : quiet
+                              ? '我就在这里，安静地陪着你。'
+                              : '我是' + petName + '，今天也陪着你。'}
               </p>
               <div className="actions">
                 <button className="dark" onClick={hug}>
@@ -911,7 +917,7 @@ function Panel() {
                 </button>
               </div>
             </div>
-            <Puppy pose={pose} since={since} onPat={touch} onStroke={stroke} />
+            <Puppy pose={pose} replay={replay} since={since} onTouch={touch} onStroke={stroke} />
           </div>
         )}
         <div className="grid">

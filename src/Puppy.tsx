@@ -9,33 +9,45 @@ import portrait from '../art/kuro.png'
 import { gazeTarget, idleClock, strokes } from './motion.mjs'
 import { useKuro } from './store'
 import { petName } from '../desktop/state.mjs'
+import type { Reaction, touchMap } from './touch'
 
-// 小窝和桌宠各有画布。按画布保存最近一帧的头部投影坐标，WeakMap 不会单独阻止已卸载的画布被回收。
-const centers = new WeakMap<HTMLCanvasElement, T.Vector3>()
+// 两个窗口的姿势和尺寸可能不同。以画布为键，只读取用户实际看到的那一帧。
+const touches = new WeakMap<HTMLCanvasElement, ReturnType<typeof touchMap>>()
+// 指针坐标和 DOM 边界都是 CSS 像素。用同一套换算处理缩放后的桌宠、小窝和高分屏。
+export function pickPart(element: Element, event: { clientX: number; clientY: number }) {
+  const box = element.getBoundingClientRect()
+  const x = (event.clientX - box.left) / box.width - 0.5
+  const y = (event.clientY - box.top) / box.height
+  const canvas = element.querySelector('canvas')
+  const part = canvas
+    ? touches.get(canvas)?.hit(x, y)
+    : Math.abs(x) < 0.26 && y > 0.05 && y < 0.55
+      ? ('pat' as const)
+      : undefined
+  return { x, y, part }
+}
 
-// dx 以画布水平中心为零，dy 从顶部向下增加。投影坐标范围为 -1 到 1，Y 轴向上，因此先换算再用椭圆和耳朵区域测试。
-export function nearHead(el: HTMLCanvasElement | null, dx: number, dy: number) {
-  const center = el && centers.get(el)
-  if (!center) return Math.abs(dx) < 0.26 && dy > 0.05 && dy < 0.55
-  const x = dx - center.x / 2
-  const y = dy - (1 - center.y) / 2
-  return Math.hypot(x / 0.27, y / 0.23) < 1 || (Math.abs(x) < 0.21 && y > -0.32 && y < -0.1)
+function isHead(part?: Reaction) {
+  return part === 'pat' || part === 'sneeze' || part === 'ear-left' || part === 'ear-right'
 }
 
 export function Puppy({
   pose,
-  onPat,
+  onTouch,
+  replay,
   onStroke,
   floating = false,
   since,
 }: {
   pose: Pose
-  onPat: () => void
+  onTouch: (part: Reaction) => void
+  replay: number
   onStroke: (pose: 'pat' | 'belly') => void
   floating?: boolean
   since?: number
 }) {
   const stroke = useRef(strokes())
+  const pressed = useRef<Reaction | undefined>(undefined)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [unsupported, setUnsupported] = useState(false)
   const { quiet, mail = [], readMail = [] } = useKuro()
@@ -46,6 +58,9 @@ export function Puppy({
   // 绘制循环只创建一次。用 ref 把新姿势传给已有闭包，避免每次摸头都重建模型和毛发。
   const state = useRef(pose)
   state.current = pose
+  // 连续点同一部位，pose 字符串没有变化。点击序号让下一帧从头播放这一次动作。
+  const sequence = useRef(replay)
+  sequence.current = replay
   const began = useRef(since)
   began.current = since
   useEffect(() => {
@@ -71,7 +86,8 @@ export function Puppy({
     lamp(0xfff4e7, 2.02, -4, 6, 4)
     lamp(0xffe1aa, 3.2, 3, 4, -3)
     lamp(0xe6efff, 0.6, 4, 2, 3)
-    const animate = makeShiba(scene)
+    const { animate, touches: map } = makeShiba(scene)
+    touches.set(el, map)
     // CSS 尺寸决定桌面占用面积，像素比决定实际渲染像素数。上限设为 2，以控制高分屏上的 GPU 开销。
     function resize() {
       renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
@@ -85,6 +101,7 @@ export function Puppy({
       y = 0,
       moved = -Infinity,
       start = 0,
+      lastReplay = sequence.current,
       previous: Pose = 'idle'
     function look(dx: number, dy: number) {
       if (peaceful.current || state.current !== 'idle' || document.hidden) return
@@ -119,7 +136,8 @@ export function Puppy({
       const current = state.current
       if (current !== 'idle' || peaceful.current) moved = -Infinity
       const active = now - moved < 1800
-      if (previous !== current) {
+      if (previous !== current || lastReplay !== sequence.current) {
+        lastReplay = sequence.current
         previous = current
         start = now
       }
@@ -129,7 +147,7 @@ export function Puppy({
           current === 'play' && began.current
             ? Math.max(0, Date.now() - began.current)
             : now - start
-        const center = animate(
+        animate(
           now / 1000,
           current,
           active ? x : 0,
@@ -140,8 +158,7 @@ export function Puppy({
           unread.current,
         )
         renderer.render(scene, camera)
-        // 渲染时相机矩阵已经更新。把头部的世界坐标投影到画布，让狗走动、趴下后也能摸到正确的位置。
-        centers.set(el, center.project(camera))
+        map.project(camera)
       }
       // 交互和过渡期更频繁地绘制，静止、睡觉和隐藏时降低频率。实际帧间隔还包含绘制时间，动作进度仍按时间计算。
       timer = window.setTimeout(
@@ -167,6 +184,7 @@ export function Puppy({
     if (!unsubscribe) window.addEventListener('pointermove', track)
     draw()
     return () => {
+      touches.delete(el)
       clearTimeout(timer)
       window.removeEventListener('pointerdown', hand)
       window.removeEventListener('pointermove', hand)
@@ -199,16 +217,33 @@ export function Puppy({
                 ? '叫醒' + petName
                 : '摸摸' + petName
       }
+      onPointerDown={(e) => {
+        if (!floating && e.isPrimary && e.button === 0)
+          pressed.current = pickPart(e.currentTarget, e).part
+      }}
       onPointerMove={(e) => {
-        const box = e.currentTarget.getBoundingClientRect()
-        const x = (e.clientX - box.left) / box.width - 0.5
-        const y = (e.clientY - box.top) / box.height
+        const { x, part } = pickPart(e.currentTarget, e)
         const available = !quiet && !e.buttons && (pose === 'idle' || pose === 'pat')
-        const response = stroke.current(e.timeStamp, x, available && nearHead(canvas.current, x, y))
+        const response = stroke.current(e.timeStamp, x, available && isHead(part))
         if (response) onStroke(response)
       }}
       onPointerLeave={(e) => stroke.current(e.timeStamp, 0, false)}
-      onClick={floating ? undefined : onPat}
+      onClick={
+        floating
+          ? undefined
+          : (e) => {
+              // 键盘激活没有指针坐标，沿用摸头。睡觉和玩球时点击仍交给上层处理。
+              if (
+                !e.detail ||
+                unsupported ||
+                pose === 'sleep' ||
+                pose === 'play' ||
+                pose === 'belly'
+              )
+                onTouch('pat')
+              else if (pressed.current) onTouch(pressed.current)
+            }
+      }
     >
       {unsupported ? <img src={portrait} alt={petName} /> : <canvas ref={canvas} />}
       {['pat', 'belly', 'hug', 'cheer'].includes(pose) && (

@@ -1,6 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { gazeTarget, habits, idleClock, steps, strokes, suspension } from '../src/motion.mjs'
+import {
+  gazeTarget,
+  habits,
+  idleClock,
+  steps,
+  strokes,
+  suspension,
+  touchMotion,
+} from '../src/motion.mjs'
 
 test('gaze stays bounded, preserves direction on distant displays and centers at the eyes', () => {
   assert.deepEqual(gazeTarget(0, 0), { x: 0, y: 0 })
@@ -76,4 +84,28 @@ test('the hanging body trails the hand, falls, cushions and settles at different
     for (let i = 0; i < fps; i++) pose = advance(1 / fps, false, 0)
     assert.ok(pose.lift === 0 && pose.cushion === 0 && Math.abs(pose.angle) < 0.001)
   }
+})
+
+test('两边的耳朵和爪子分别响应，收势后所有权重都回到零', () => {
+  for (const part of ['ear', 'paw']) {
+    const left = touchMotion(part + '-left', 0.6)
+    const right = touchMotion(part + '-right', 0.6)
+    assert.equal(left[part], -1)
+    assert.equal(right[part], 1)
+    assert.equal(left[part === 'ear' ? 'paw' : 'ear'], 0)
+  }
+  assert.equal(touchMotion('wag', 0.6).wag, 1)
+  for (const pose of ['ear-left', 'ear-right', 'paw-left', 'paw-right', 'wag', 'sneeze', 'idle']) {
+    for (const t of [0, 2.1]) assert.ok(Object.values(touchMotion(pose, t)).every((v) => v === 0))
+  }
+})
+
+test('打喷嚏先吸气再低头，拖动时不再叠加单击动作', () => {
+  const ready = touchMotion('sneeze', 0.4)
+  assert.equal(ready.inhale, 1)
+  assert.equal(ready.achoo, 0)
+  const sneeze = touchMotion('sneeze', 0.61)
+  assert.equal(sneeze.inhale, 0)
+  assert.equal(sneeze.achoo, 1)
+  assert.ok(Object.values(touchMotion('drag', 0.61)).every((v) => v === 0))
 })

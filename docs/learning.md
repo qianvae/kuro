@@ -116,7 +116,7 @@ IPC 是进程间通信。小窝和透明桌宠加载同一个前端入口，各�
 
 ## 第四课　看懂一帧动画
 
-先看 [Puppy.tsx](../src/Puppy.tsx) 里的 `draw`。它读取姿势和时间，调用 `makeShiba` 返回的函数更新模型，再让渲染器画一帧。React 在用户操作或数据变化时更新组件，连续运动用 `ref` 和 Three.js 对象承接。
+先看 [Puppy.tsx](../src/Puppy.tsx) 里的 `draw`。它读取姿势和时间，调用 `makeShiba` 返回的 `animate` 更新模型，再让渲染器画一帧，最后通过 `touches.project` 更新各部位的屏幕位置。React 在用户操作或数据变化时更新组件，连续运动用 `ref` 和 Three.js 对象承接。
 
 ```text
 scene 场景
@@ -140,6 +140,23 @@ scene 场景
 | 玩球 | [ball.ts](../src/ball.ts) 的 `trajectory` | 一份轨迹同时给球、眼睛和前爪提供时序。两边窗口用同一次玩球的起始时间算进度。 |
 
 **注意单位。** 任务的 `due` 和跨窗口玩球的 `since` 是毫秒时间戳。指针事件的 `timeStamp` 和帧循环的 `performance.now()` 是页面内的毫秒计时。传给模型的 `t`、`elapsed`、`dt` 则以秒为单位。调动画前先确认单位和计时起点。
+
+## 第五课　点一下左爪，为什么能握手
+
+从一次鼠标点击出发，分别跟踪画面上的位置、手势和动作。
+
+1. **找到爪子。** [shiba.ts](../src/shiba.ts) 创建前爪 `foot` 时，把它挂在肩膀 `arm` 下。狗的身体一动，爪子在画面上的位置也会变。[touch.ts](../src/touch.ts) 的 `touchMap` 保存每个点击区域相对于关节的位置。每帧绘制后，用 `node.matrixWorld` 算出世界坐标，再用 `project(camera)` 得到相机里的位置。每个区域只需要投影一个点。
+2. **对齐坐标。** [Puppy.tsx](../src/Puppy.tsx) 的 `pickPart` 把鼠标位置换成画布比例。假设画布宽高都是 200，按下的位置离左边 80、离顶部 176，那么 `x = 80 / 200 - 0.5 = -0.1`，`y = 176 / 200 = 0.88`。把它和各个椭圆的中心比较，横纵距离分别除以对应半径，平方和不超过 1 就算点中了。鼻子和头部重叠时，排在前面的鼻子优先。
+3. **区分点击和拖动。** [main.tsx](../src/main.tsx) 的 `Floating` 在按下时记住部位。移动超过 3 个屏幕逻辑像素就进入拖动，松手时由 `end` 检查是否取消或拖动。单击会先检查是否正在送信，再交给 `usePose.touch` 判断是否需要叫醒或重新抛球。普通坐姿下，左爪会选中 `paw-left`。连续点击同一部位时，`replay` 让动作从头计时。
+4. **让一只爪子抬起来。** [motion.mjs](../src/motion.mjs) 的 `touchMotion` 用负数表示左侧，正数表示右侧。播放到 0.6 秒，左爪的权重是 -1。[shiba.ts](../src/shiba.ts) 对左右两侧分别计算 `Math.max(0, s * touch.paw)`，左侧得到 1，右侧得到 0。于是左肩和腕部转动，右爪仍贴地。动画快结束时权重回到 0，原来的坐姿自然恢复。
+
+试着在项目根目录运行下面的命令，观察抬爪、停留和落地的过程。
+
+```sh
+node --input-type=module -e "import { touchMotion } from './src/motion.mjs'; for (const t of [0, 0.2, 0.6, 1.6, 2]) console.log(t, touchMotion('paw-left', t).paw)"
+```
+
+想改握爪时长，记得同步检查两处。`reactions` 控制 React 何时结束动作，单位是毫秒。`touchMotion` 控制抬爪和落地的节奏，单位是秒。可以用 [动作单测](../tests/motion.test.mjs) 检查权重，再看 [桌面点击测试](../tests/touch-desktop.mjs) 怎样用同一组比例点击两种尺寸的画布。
 
 ## 其他模块在哪里
 
