@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('kuro', {
   page: (p, id) => ipc.send('page', p, id),
   onPage: (fn) => ipc.on('page', (_, p, id) => fn(p, id)),
   report: (id) => ipc.sendSync('report', id),
+  weather: () => ipc.invoke('weather'),
+  forecastSource: () => ipc.send('forecastSource'),
   source: (id, index) => ipc.invoke('source', id, index),
   move: (phase) => ipc.send('move', phase),
   menu: () => ipc.send('menu'),

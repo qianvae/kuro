@@ -16,6 +16,7 @@ import {
   Moon,
   MoonStar,
   Sun,
+  Sunrise,
   Volleyball,
   Volume2,
   PawPrint,
@@ -39,6 +40,8 @@ import {
   type Activity,
   type Report,
 } from './store'
+import { Briefing, MorningTip } from './Briefing'
+import { dayKey as localDay, defaultMorning, validMorning } from '../desktop/briefing.mjs'
 import { Inbox, MailTip, useUnread } from './Inbox'
 import { chime } from './chime'
 import { defaultVolume, petName } from '../desktop/state.mjs'
@@ -66,9 +69,6 @@ const words = [
   '想哭也没关系，我在这里陪你。',
 ]
 const pad = (n: number) => String(n).padStart(2, '0')
-function localDay(date: Date) {
-  return [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-')
-}
 function when(n: number, full = false) {
   const d = new Date(n)
   return (
@@ -144,7 +144,7 @@ function Alert() {
   )
 }
 function Floating() {
-  const { size, alerts, quiet } = useKuro()
+  const { size, alerts, quiet, morningUntil } = useKuro()
   const unread = useUnread()
   const { pose, play, touch, stroke, since } = usePose()
   const [tip, showTip] = useState(true)
@@ -196,8 +196,8 @@ function Floating() {
       }}
     >
       <Alert />
-      {!alerts.length && !quiet && <MailTip />}
-      {!alerts.length && !unread.length && tip && (
+      {!alerts.length && !quiet && (morningUntil ? <MorningTip /> : <MailTip />)}
+      {!alerts.length && !morningUntil && !unread.length && tip && (
         <small>
           {pose === 'idle' && !quiet
             ? '来回划过头顶摸摸我 · 双击打开小窝'
@@ -605,6 +605,30 @@ function Settings() {
           />
         </div>
       )}
+      {api && (
+        <div className="item setting">
+          <Sunrise />
+          <strong>晨间简报</strong>
+          <span>05:00–11:59，上午开机可补发</span>
+          <input
+            type="time"
+            aria-label="简报时间"
+            className="morning-time"
+            min="05:00"
+            max="11:59"
+            title="可选时间为 05:00 至 11:59"
+            value={s.morningTime ?? defaultMorning}
+            onChange={(e) => {
+              if (validMorning(e.target.value)) send('morningTime', undefined, e.target.value)
+            }}
+          />
+          <Toggle
+            on={s.morning !== false}
+            toggle={() => send('morning', undefined, s.morning === false)}
+            label="晨间简报"
+          />
+        </div>
+      )}
       <div className="item setting">
         <Moon />
         <strong>安静陪伴</strong>
@@ -670,7 +694,7 @@ function Settings() {
         </>
       )}
       <p>
-        数据只保存在本机。
+        个人数据只保存在本机。{api && '简报用天津市区固定坐标联网查询天气。'}
         {api ? '关闭小窝后仍能提醒，退出桌宠后停止。' : '网页预览需要保持页面打开。'}
       </p>
     </section>
@@ -700,6 +724,7 @@ function Panel() {
   useEffect(() => {
     const timer = setInterval(() => clock(new Date()), 10000)
     api?.onPage((p, id) => {
+      clock(new Date())
       const next = p === 'inbox' && id ? api?.report(id) : undefined
       select(next)
       if (next) send('readMail', next.id)
@@ -778,6 +803,18 @@ function Panel() {
                 <CalendarDays size={16} />
                 {now.getMonth() + 1} 月 {now.getDate()} 日 <b>·</b>{' '}
                 {'星期' + '日一二三四五六'[now.getDay()]}
+                <button
+                  className="morning-link"
+                  onClick={() => {
+                    clock(new Date())
+                    send('closeMorning')
+                    go('morning')
+                  }}
+                >
+                  <Sunrise size={16} />
+                  晨间简报
+                  <ChevronRight size={13} />
+                </button>
               </div>
               <h1>
                 {breathing ? (seconds % 8 < 4 ? '慢慢吸气' : '轻轻呼气') : greeting + '呀！'}{' '}
@@ -858,6 +895,9 @@ function Panel() {
                 hug()
               }}
             />
+          )}
+          {page === 'morning' && (
+            <Briefing now={now} home={() => go('home')} tasks={() => go('tasks')} />
           )}
           {page === 'reminders' && <Reminders />}
           {page === 'settings' && <Settings />}

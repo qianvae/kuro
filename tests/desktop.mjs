@@ -1,10 +1,13 @@
 import { _electron as electron } from 'playwright-core'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
+import { initial } from '../desktop/state.mjs'
 import { deliver } from '../desktop/inbox.mjs'
 const profile = mkdtempSync(join(tmpdir(), 'kuro-'))
+// The dedicated briefing test covers the morning delivery. Keep mail/audio checks time-independent.
+writeFileSync(join(profile, 'companion.json'), JSON.stringify({ ...initial(), morning: false }))
 const inbox = join(profile, 'inbox')
 deliver(inbox, { kind: 'jobs', date: '2026-12-14', summary: '本周没有新岗位', items: [] })
 const app = await electron.launch({

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { initial, update, snapshot, newCue } from '../desktop/state.mjs'
 import { chime } from './chime'
 export type Task = { id: string; title: string; due: number; done: boolean; fired: boolean }
-export type Page = 'home' | 'tasks' | 'reminders' | 'mood' | 'settings' | 'inbox'
+export type Page = 'morning' | 'home' | 'tasks' | 'reminders' | 'mood' | 'settings' | 'inbox'
 export type Letter = {
   id: string
   date: string
@@ -15,7 +15,19 @@ export type Report = Omit<Letter, 'count'> & {
 }
 export type Action = { type: string; id?: string; value?: unknown }
 export type Activity = 'idle' | 'sleep' | 'play'
+export type Forecast = {
+  date: string
+  condition: string
+  high: number
+  low: number
+  chance: number | null
+  at: number
+  stale?: boolean
+}
 export type State = {
+  morning?: boolean
+  morningTime?: string
+  morningUntil?: number
   loginStatus?: { enabled: boolean; pending?: boolean; error?: boolean }
   mail?: Letter[]
   readMail?: string[]
@@ -39,6 +51,8 @@ declare global {
       onPage: (fn: (page: Page, id?: string) => void) => void
       page: (p: Page, id?: string) => void
       report: (id: string) => Report | null
+      weather: () => Promise<Forecast | null>
+      forecastSource: () => void
       source: (id: string, index: number) => Promise<boolean>
       move: (action: string) => void
       menu: () => void

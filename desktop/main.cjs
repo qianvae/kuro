@@ -2,6 +2,7 @@ const {
   app,
   BrowserWindow,
   Menu,
+  net,
   Tray,
   ipcMain,
   screen,
@@ -29,6 +30,8 @@ else
 async function start() {
   const { initial, update, snapshot, playDuration, petName } = await import('./state.mjs')
   const { loginItem } = await import('./login.mjs')
+  const { morningAction, weatherService } = await import('./briefing.mjs')
+  const weather = weatherService((url, options) => net.fetch(url, options))
   const login = loginItem(app)
   let loginStatus = login?.read()
   const startedAtLogin = loginStatus?.atLogin
@@ -117,6 +120,7 @@ async function start() {
   screen.on('display-removed', () => position(true))
   screen.on('display-metrics-changed', () => position())
   function open(page, id) {
+    if (page === 'morning') commit({ type: 'closeMorning' })
     panel.show()
     panel.focus()
     if (page) panel.webContents.send('page', page, id)
@@ -140,6 +144,7 @@ async function start() {
       },
       { type: 'separator' },
       { label: '打开' + petName + '的小窝', click: () => open('home') },
+      { label: '晨间简报', click: () => open('morning') },
       { label: '我的任务', click: () => open('tasks') },
       { label: '收件箱', click: () => open('inbox') },
       { label: '生活提醒', click: () => open('reminders') },
@@ -278,6 +283,13 @@ async function start() {
       e.returnValue = null
     }
   })
+  ipcMain.handle('weather', (event) => {
+    if (event.sender === panel.webContents || event.sender === pet.webContents) return weather()
+    return null
+  })
+  ipcMain.on('forecastSource', (event) => {
+    if (event.sender === panel.webContents) void shell.openExternal('https://open-meteo.com/')
+  })
   ipcMain.handle('source', async (e, id, index) => {
     if (e.sender !== panel.webContents || !Number.isInteger(index)) return false
     try {
@@ -366,6 +378,8 @@ async function start() {
       state.reminders.some((r) => r.next && r.next <= now)
     )
       commit({ type: 'tick' })
+    const morning = morningAction(state, now)
+    if (morning) commit({ type: morning })
   }
   tick()
   const timer = setInterval(tick, 1000)

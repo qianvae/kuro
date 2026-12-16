@@ -1,0 +1,199 @@
+.date .morning-link {
+  color: #744612;
+  background: #fffdf1db;
+  padding: 5px 9px 5px 11px;
+  border-radius: 20px;
+  gap: 4px;
+  margin-left: 6px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.morning-link svg:first-child,
+.morning-tip svg {
+  color: #dc8525;
+}
+.morning-tip p {
+  font-size: 13px;
+  margin: 6px 0 0;
+  color: #816847;
+}
+.setting .morning-time {
+  width: auto;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f9f8f4;
+}
+.briefing {
+  display: grid;
+  gap: 18px;
+}
+.brief-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22px 30px 26px 32px;
+  border-radius: 25px;
+  background:
+    linear-gradient(100deg, #fff1cefa 4%, #fff3d8b3 44%, #fff1c200 78%),
+    url('../art/meadow.png') center 58% / cover;
+}
+.brief-banner h1 {
+  font-size: 32px;
+  letter-spacing: 1px;
+  margin: 15px 0 8px;
+}
+.brief-banner p,
+.brief-back {
+  color: #74552e;
+}
+.brief-back,
+.brief-block h3 button,
+.brief-more {
+  font-size: 13px;
+  gap: 4px;
+}
+.forecast {
+  background: #fffdf3ed;
+  border-radius: 19px;
+  padding: 15px 19px;
+  min-width: 210px;
+  display: grid;
+  gap: 8px;
+  color: #846e50;
+  font-size: 12px;
+}
+.forecast strong,
+.forecast b {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 17px;
+  color: var(--ink);
+}
+.forecast strong svg {
+  color: #cf872a;
+}
+.forecast b span {
+  font-size: 12px;
+  font-weight: 500;
+  color: #79654b;
+}
+.forecast button {
+  gap: 4px;
+}
+.forecast button:hover {
+  text-decoration: underline;
+}
+.brief-content {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 18px;
+  align-items: start;
+}
+.brief-block {
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: white;
+  padding: 20px 22px;
+  min-width: 0;
+}
+.brief-block h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 17px;
+}
+.brief-block h3 svg {
+  color: #d88a37;
+}
+.brief-block.news h3 svg {
+  color: #438173;
+}
+.brief-block h3 i {
+  background: #e37346;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+}
+.brief-block h3 button {
+  margin-left: auto;
+  color: #7a6550;
+  font-weight: 500;
+}
+.brief-block h3 button svg {
+  color: inherit;
+}
+.brief-tasks {
+  align-self: stretch;
+}
+.brief-tasks h3 {
+  margin-bottom: 12px;
+}
+.brief-tasks .item span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  padding: 0;
+  line-height: 1.6;
+}
+.brief-tasks .item time {
+  white-space: nowrap;
+}
+.brief-block .late-count {
+  font-size: 13px;
+  color: #ac552b;
+  margin: 4px 0;
+}
+.brief-empty {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  color: #837761;
+  margin: 72px auto 45px;
+}
+.brief-empty svg {
+  background: #ebf4e8;
+  color: #558b6d;
+  padding: 10px;
+  box-sizing: content-box;
+  border-radius: 50%;
+}
+.brief-more {
+  margin-top: 16px;
+  color: #855924;
+}
+.brief-reading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+.brief-report {
+  display: block;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+}
+.brief-report > span {
+  color: #917a60;
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.brief-block p {
+  color: #725f4e;
+  font-size: 14px;
+  line-height: 1.6;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.brief-reading p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}

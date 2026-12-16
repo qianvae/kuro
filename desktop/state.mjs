@@ -1,3 +1,5 @@
+import { dayKey, morningAction, validMorning } from './briefing.mjs'
+
 export const petName = '大壮'
 export const playDuration = 18000
 export const defaultVolume = 75
@@ -7,6 +9,7 @@ export function newCue(previous, next) {
   if (next.quiet || next.sound === false) return
   if (next.alerts.some((a) => a.task && !previous.alerts.some((old) => old.id === a.id)))
     return 'task'
+  if (next.morningUntil && !previous.morningUntil) return 'mail'
   if (next.mail?.length) {
     const known = new Set(previous.mail?.map((m) => m.id))
     if (next.mail.some((m) => !known.has(m.id) && !next.readMail?.includes(m.id))) return 'mail'
@@ -15,7 +18,7 @@ export function newCue(previous, next) {
 
 // The pose is shared between windows but never stored as a user preference.
 export function snapshot(state) {
-  const { activity, ...saved } = state
+  const { activity, morningUntil, ...saved } = state
   return saved
 }
 
@@ -46,6 +49,23 @@ export function update(state, action, now = Date.now()) {
     s.alerts = s.alerts.filter((a) => a.id !== id)
   }
   switch (type) {
+    case 'morning':
+      s.morning = !!value
+      if (!s.morning) delete s.morningUntil
+      break
+    case 'morningTime':
+      if (!validMorning(value)) return state
+      s.morningTime = value
+      break
+    case 'showMorning':
+      if (morningAction(state, now) !== type) return state
+      s.morningDay = dayKey(new Date(now))
+      s.morningUntil = now + 90000
+      break
+    case 'closeMorning':
+      if (!s.morningUntil) return state
+      delete s.morningUntil
+      break
     case 'volume':
       if (!Number.isFinite(value)) return state
       s.volume = Math.max(5, Math.min(100, Math.round(value)))
@@ -88,6 +108,7 @@ export function update(state, action, now = Date.now()) {
       break
     case 'quiet':
       s.quiet = !!value
+      if (s.quiet) delete s.morningUntil
       delete s.activity
       if (s.quiet) s.alerts = s.alerts.filter((a) => a.task)
       break
@@ -96,6 +117,7 @@ export function update(state, action, now = Date.now()) {
       break
     case 'visible':
       s.visible = !!value
+      if (!s.visible) delete s.morningUntil
       break
     case 'size':
       s.size = Math.max(124, Math.min(300, value))
