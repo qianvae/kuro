@@ -1,0 +1,133 @@
+import { useEffect, useRef, useState } from 'react'
+import * as T from 'three'
+import { makeShiba, type Pose } from './shiba'
+import portrait from '../art/kuro.png'
+import { petName } from '../desktop/state.mjs'
+
+export function Puppy({
+  pose,
+  onPat,
+  floating = false,
+  since,
+}: {
+  pose: Pose
+  onPat: () => void
+  floating?: boolean
+  since?: number
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [unsupported, setUnsupported] = useState(false)
+  const state = useRef(pose)
+  state.current = pose
+  const began = useRef(since)
+  began.current = since
+  useEffect(() => {
+    const el = canvas.current!
+    let renderer: T.WebGLRenderer
+    try {
+      renderer = new T.WebGLRenderer({ canvas: el, alpha: true, antialias: true })
+    } catch {
+      setUnsupported(true)
+      return
+    }
+    const scene = new T.Scene()
+    const camera = new T.OrthographicCamera(-1.875, 1.875, 1.875, -1.875, 0.1, 60)
+    camera.position.set(0, 2.58, 12)
+    camera.lookAt(0, 1.525, 0)
+    scene.add(new T.HemisphereLight(0xfff6eb, 0xffdcc6, 1.63))
+    function lamp(color: number, intensity: number, x: number, y: number, z: number) {
+      const light = new T.DirectionalLight(color, intensity)
+      light.position.set(x, y, z)
+      scene.add(light)
+    }
+    lamp(0xfff4e7, 2.02, -4, 6, 4)
+    lamp(0xffe1aa, 3.2, 3, 4, -3)
+    lamp(0xe6efff, 0.6, 4, 2, 3)
+    const animate = makeShiba(scene)
+    function resize() {
+      renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
+      renderer.setSize(el.clientWidth, el.clientHeight, false)
+    }
+    const observer = new ResizeObserver(resize)
+    observer.observe(el)
+    resize()
+    let timer = 0,
+      x = 0,
+      y = 0,
+      moved = 0,
+      start = 0,
+      previous: Pose = 'idle'
+    function track(e: PointerEvent) {
+      const box = el.getBoundingClientRect()
+      x = T.MathUtils.clamp(((e.clientX - box.left) / box.width - 0.5) * 2, -1, 1)
+      y = T.MathUtils.clamp(((e.clientY - box.top) / box.height - 0.5) * 2, -1, 1)
+      moved = performance.now()
+    }
+    const draw = () => {
+      const now = performance.now()
+      const active = now - moved < 1600
+      const current = state.current
+      if (previous !== current) {
+        previous = current
+        start = now
+      }
+      if (!document.hidden) {
+        const elapsed =
+          current === 'play' && began.current
+            ? Math.max(0, Date.now() - began.current)
+            : now - start
+        animate(now / 1000, current, active ? x : 0, active ? y : 0, elapsed / 1000)
+        renderer.render(scene, camera)
+      }
+      timer = window.setTimeout(
+        draw,
+        document.hidden
+          ? 500
+          : (start > 0 && now - start < 1600) ||
+              active ||
+              (current !== 'idle' && current !== 'sleep')
+            ? 33
+            : current === 'sleep'
+              ? 120
+              : 72,
+      )
+    }
+    window.addEventListener('pointermove', track)
+    draw()
+    return () => {
+      clearTimeout(timer)
+      observer.disconnect()
+      window.removeEventListener('pointermove', track)
+      scene.traverse((obj) => {
+        if (obj instanceof T.Mesh) {
+          obj.geometry.dispose()
+          obj.material.dispose()
+        }
+      })
+      renderer.dispose()
+    }
+  }, [])
+  return (
+    <button
+      className={'puppy ' + pose}
+      aria-label={
+        pose === 'play' ? '再抛一次' : pose === 'sleep' ? '叫醒' + petName : '摸摸' + petName
+      }
+      onClick={floating ? undefined : onPat}
+    >
+      {unsupported ? <img src={portrait} alt={petName} /> : <canvas ref={canvas} />}
+      {['pat', 'hug', 'cheer'].includes(pose) && (
+        <span className="hearts" aria-hidden>
+          ♥
+        </span>
+      )}
+      {pose === 'sleep' && (
+        <span className="zzz" aria-hidden>
+          <i>Z</i>
+          <i>Z</i>
+          <i>Z</i>
+        </span>
+      )}
+    </button>
+  )
+}

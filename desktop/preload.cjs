@@ -1,0 +1,15 @@
+const { contextBridge, ipcRenderer: ipc } = require('electron')
+contextBridge.exposeInMainWorld('kuro', {
+  read: () => ipc.sendSync('read'),
+  subscribe: (fn) => ipc.on('state', (_, s) => fn(s)),
+  action: (a) => ipc.send('action', a),
+  page: (p, id) => ipc.send('page', p, id),
+  onPage: (fn) => ipc.on('page', (_, p, id) => fn(p, id)),
+  report: (id) => ipc.sendSync('report', id),
+  source: (id, index) => ipc.invoke('source', id, index),
+  move: (phase) => ipc.send('move', phase),
+  menu: () => ipc.send('menu'),
+  hit: (on) => ipc.send('hit', on),
+  onPlay: (fn) => ipc.on('play', () => fn()),
+  play: () => ipc.send('play'),
+})

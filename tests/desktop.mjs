@@ -1,0 +1,220 @@
+import { _electron as electron } from 'playwright-core'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import assert from 'node:assert/strict'
+import { deliver } from '../desktop/inbox.mjs'
+const profile = mkdtempSync(join(tmpdir(), 'kuro-'))
+const inbox = join(profile, 'inbox')
+deliver(inbox, { kind: 'jobs', date: '2026-12-14', summary: '本周没有新岗位', items: [] })
+const app = await electron.launch({
+  executablePath: process.argv[2],
+  args: [...(process.argv[2] ? [] : ['.']), '--user-data-dir=' + profile],
+  timeout: 18000,
+})
+app.process().stderr.on('data', (buf) => console.log(buf.toString().slice(0, 500)))
+try {
+  const panel = await app.firstWindow()
+  await panel.waitForTimeout(1600)
+  const pages = app.windows()
+  console.log(pages.map((w) => w.url()))
+  const home = pages.find((w) => !w.url().includes('#pet'))
+  const pet = pages.find((w) => w.url().includes('#pet'))
+  assert.equal(await home.title(), '大壮的小窝')
+  assert.equal(await pet.title(), '小黑柴大壮')
+  assert.equal(await home.locator('.logo').innerText(), '大壮')
+  await app.evaluate(({ BrowserWindow }) => {
+    globalThis.cues = []
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.on('audio-state-changed', ({ audible }) => {
+        if (audible)
+          globalThis.cues.push(win.webContents.getURL().includes('#pet') ? 'pet' : 'panel')
+      })
+    }
+  })
+  const checkSounds = async (count) => {
+    const deadline = Date.now() + 5000
+    while (Date.now() < deadline) {
+      if (
+        await app.evaluate(
+          ({ BrowserWindow }, target) =>
+            globalThis.cues.length >= target &&
+            BrowserWindow.getAllWindows().every((w) => !w.webContents.isCurrentlyAudible()),
+          count,
+        )
+      )
+        break
+      await home.waitForTimeout(100)
+    }
+    await home.waitForTimeout(500)
+    assert.deepEqual(await app.evaluate(() => globalThis.cues), Array(count).fill('panel'))
+  }
+  for (const w of pages) {
+    w.setDefaultTimeout(4200)
+    w.on('pageerror', console.error)
+    assert.equal(await w.locator('canvas').count(), 1)
+  }
+  await home.screenshot({ path: '/private/tmp/kuro-home.png' })
+  await pet.screenshot({ path: '/private/tmp/kuro-pet.png', omitBackground: true })
+  const btn = (p, n) => p.getByRole('button', { name: n, exact: true }).first()
+  const click = (n) => btn(home, n).click()
+  await btn(pet, '查看报告').click()
+  await home.getByText('本周没有新岗位').waitFor()
+  await pet.locator('aside').waitFor({ state: 'hidden' })
+  await click('返回收件箱')
+  await home.locator('.envelope.jobs').waitFor()
+  await (await app.browserWindow(home)).evaluate((w) => w.hide())
+  deliver(inbox, {
+    kind: 'news',
+    date: '2026-12-16',
+    summary: '今天有一条新资讯',
+    items: [
+      {
+        title: '框架更新',
+        section: '前端',
+        detail: '12 月 16 日 · 示例内容',
+        url: 'https://example.org/',
+        event_key: 'test-release',
+      },
+    ],
+  })
+  await btn(pet, '查看报告').waitFor()
+  await checkSounds(1)
+  await (await app.browserWindow(home)).evaluate((w) => w.show())
+  await pet.screenshot({ path: '/private/tmp/kuro-mail-tip.png', omitBackground: true })
+  await home.locator('.envelope.news i').waitFor()
+  await home.screenshot({ path: '/private/tmp/kuro-mail.png' })
+  await btn(pet, '查看报告').click()
+  await home.getByText('框架更新').waitFor()
+  assert.equal(await home.getByText('本期暂无新资讯').count(), 2)
+  assert.equal(await home.locator('.story button').getAttribute('title'), 'https://example.org/')
+  await home.screenshot({ path: '/private/tmp/kuro-report.png' })
+  await home.reload()
+  await click('收件箱')
+  await home.locator('.envelope.jobs').waitFor()
+  assert.equal(await home.locator('.envelope i').count(), 0)
+  await click('小窝')
+  await pet.locator('.puppy').click()
+  await pet.locator('.pat').waitFor()
+  const both = async (pose) =>
+    Promise.all([pet, home].map((w) => w.locator('.puppy.' + pose).waitFor()))
+  await click('睡觉')
+  await both('sleep')
+  assert.equal(await btn(home, '安静陪伴').getAttribute('aria-pressed'), 'false')
+  await pet.waitForTimeout(2300)
+  await pet.screenshot({ path: '/private/tmp/kuro-desktop-sleep.png', omitBackground: true })
+  await pet.locator('.puppy').click({ position: { x: 86, y: 135 } })
+  await both('idle')
+  await click('玩球')
+  await both('play')
+  const first = await home.evaluate(() => window.kuro.read().activity.since)
+  await home.waitForTimeout(1570)
+  await pet.screenshot({ path: '/private/tmp/kuro-desktop-play.png', omitBackground: true })
+  await btn(pet, '再抛一次').click()
+  await home.waitForFunction((since) => window.kuro.read().activity.since > since, first)
+  await click('收球')
+  await both('idle')
+  await click('抱抱我')
+  await pet.locator('.hug').waitFor()
+  await click('一起呼吸')
+  await home.locator('.breathe').waitFor()
+  await click('结束练习')
+  await click('开心')
+  await click('心情')
+  await home.locator('.logs .item').waitFor()
+  await click('任务')
+  await click('添加任务')
+  await home.locator('input').first().fill('测试任务')
+  await click('保存任务')
+  await home.getByRole('checkbox').click()
+  await home.reload()
+  assert.equal(await home.getByRole('checkbox').getAttribute('aria-checked'), 'true')
+  await click('小窝')
+  await click('添加任务')
+  const phrase = home.getByLabel('任务内容')
+  const due = home.getByLabel('提醒时间', { exact: true })
+  await phrase.fill('明天下午三点提醒我开会')
+  assert.match(await due.inputValue(), /T15:00$/)
+  await home.locator('.suggestion').getByText('开会').waitFor()
+  await home.getByRole('dialog').screenshot({ path: '/private/tmp/kuro-task-text.png' })
+  await phrase.press('Enter')
+  await click('查看任务')
+  await home.getByRole('checkbox', { name: '开会', exact: true }).waitFor()
+  await click('添加任务')
+  await phrase.fill('明天25点开会')
+  assert.equal(await btn(home, '保存任务').isDisabled(), true)
+  await phrase.fill('今天凌晨零点开会')
+  assert.equal(await btn(home, '保存任务').isDisabled(), true)
+  await phrase.fill('半小时后提醒我取快递')
+  await click('用原文')
+  assert.equal(await due.inputValue(), '')
+  await click('识别时间')
+  await due.fill('2099-03-12T18:30')
+  await phrase.fill('半小时后提醒我下楼取快递')
+  assert.equal(await due.inputValue(), '2099-03-12T18:30')
+  await click('恢复识别时间')
+  const before = Date.now()
+  await click('保存任务')
+  await home.getByRole('checkbox', { name: '下楼取快递' }).waitFor()
+  const at = await home.evaluate(
+    () => window.kuro.read().tasks.find((t) => t.title === '下楼取快递').due,
+  )
+  assert.ok(at >= before + 1800000 && at <= Date.now() + 1800000)
+  await click('提醒')
+  await home.getByRole('switch').first().click()
+  await click('设置')
+  const sound = home.getByRole('switch', { name: '提示音' })
+  const volume = home.getByRole('slider', { name: '提示音量' })
+  assert.equal(await volume.inputValue(), '75')
+  await volume.press('ArrowLeft')
+  await pet.waitForFunction(() => window.kuro.read().volume === 70)
+  assert.equal(await sound.getAttribute('aria-checked'), 'true')
+  await home.screenshot({ path: '/private/tmp/kuro-sound.png' })
+  await sound.click()
+  await pet.waitForFunction(() => window.kuro.read().sound === false)
+  await home.reload()
+  await click('设置')
+  assert.equal(await sound.getAttribute('aria-checked'), 'false')
+  assert.equal(await volume.inputValue(), '70')
+  await sound.click()
+  await click('试听消息音')
+  await checkSounds(2)
+  await click('试听任务音')
+  await checkSounds(3)
+  await home.getByRole('slider', { name: '桌宠大小' }).focus()
+  await home.keyboard.press('ArrowRight')
+  await pet.waitForFunction(() => window.innerHeight === 332)
+  await pet.locator('.puppy').dblclick()
+  await home.locator('.hero').waitFor()
+  await click('设置')
+  await home.getByRole('switch', { name: '安静陪伴' }).click()
+  await pet.locator('.sleep').waitFor()
+  await home.getByRole('switch', { name: '显示桌宠' }).click()
+  await home.waitForTimeout(150)
+  assert.equal(await (await app.browserWindow(pet)).evaluate((w) => w.isVisible()), false)
+  await home.getByRole('switch', { name: '显示桌宠' }).click()
+  await home.evaluate(() =>
+    window.kuro.action({
+      type: 'add',
+      id: 'due',
+      value: { title: '闹钟测试', due: Date.now() + 1000 },
+    }),
+  )
+  await pet.locator('aside').waitFor()
+  await btn(pet, '10 分钟后').click()
+  await home.locator('aside').waitFor({ state: 'hidden' })
+  await checkSounds(3)
+  await home.getByRole('switch', { name: '安静陪伴' }).click()
+  await click('任务')
+  await click('添加任务')
+  await phrase.fill('1秒后提醒我有声任务')
+  await click('保存任务')
+  await pet.getByText('有声任务').waitFor()
+  await checkSounds(4)
+  await btn(home, '重播任务提示音').click()
+  await checkSounds(5)
+  await btn(pet, '已完成').click()
+  console.log('Desktop smoke passed')
+} finally {
+  await app.close()
+}

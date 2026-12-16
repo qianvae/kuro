@@ -1,0 +1,876 @@
+import { createRoot } from 'react-dom/client'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  Bell,
+  BookHeart,
+  CalendarDays,
+  Check,
+  ChevronRight,
+  Coffee,
+  Droplets,
+  Eye,
+  Heart,
+  Home,
+  ListChecks,
+  Mail,
+  Moon,
+  MoonStar,
+  Sun,
+  Volleyball,
+  Volume2,
+  PawPrint,
+  Power,
+  Plus,
+  Settings2,
+  Smile,
+  Sparkles,
+  Trash2,
+  Wind,
+  X,
+  type LucideIcon,
+} from 'lucide-react'
+import {
+  api,
+  floating,
+  send,
+  useKuro,
+  type Page,
+  type Task,
+  type Activity,
+  type Report,
+} from './store'
+import { Inbox, MailTip, useUnread } from './Inbox'
+import { chime } from './chime'
+import { defaultVolume, petName } from '../desktop/state.mjs'
+import { parseTask } from './taskText.mjs'
+import { Puppy } from './Puppy'
+import { type Pose } from './shiba'
+import portrait from '../art/kuro.png'
+import './style.css'
+
+document.title = floating ? '小黑柴' + petName : petName + '的小窝'
+
+const nav: [Page, string, LucideIcon][] = [
+  ['home', '小窝', Home],
+  ['tasks', '任务', ListChecks],
+  ['reminders', '提醒', Bell],
+  ['mood', '心情', BookHeart],
+  ['inbox', '收件箱', Mail],
+]
+const moods = ['开心', '不错', '平静', '疲惫', '难过']
+const words = [
+  '今天的快乐，我也分到一半啦！',
+  '那就一起摇摇尾巴吧。',
+  '这样安安静静的，也很好。',
+  '辛苦啦，靠着我休息一会儿吧。',
+  '想哭也没关系，我在这里陪你。',
+]
+const pad = (n: number) => String(n).padStart(2, '0')
+function localDay(date: Date) {
+  return [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-')
+}
+function when(n: number, full = false) {
+  const d = new Date(n)
+  return (
+    (full || localDay(d) !== localDay(new Date())
+      ? d.getMonth() + 1 + ' 月 ' + d.getDate() + ' 日  '
+      : '') +
+    pad(d.getHours()) +
+    ':' +
+    pad(d.getMinutes())
+  )
+}
+function usePose() {
+  const { quiet, activity } = useKuro()
+  const mode = activity?.name ?? (quiet ? 'sleep' : 'idle')
+  const [action, act] = useState<Pose | null>(null)
+  const timer = useRef(0)
+  function play(p: Pose | null, ms = 2300) {
+    clearTimeout(timer.current)
+    act(p)
+    if (p) timer.current = window.setTimeout(() => act(null), ms)
+  }
+  useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => {
+    play(null)
+  }, [quiet])
+  // A new command overrides a brief gesture, but automatic ball expiry
+  // shouldn't interrupt a breathing exercise or a drag.
+  useEffect(() => {
+    if (activity?.since !== undefined) play(null)
+  }, [activity?.since])
+  function choose(name: Activity) {
+    send('activity', undefined, name)
+  }
+  function touch() {
+    if (mode === 'sleep') choose('idle')
+    else if (mode === 'play') choose('play')
+    else play('pat')
+  }
+  return { pose: action ?? mode, mode, play, touch, choose, since: activity?.since }
+}
+function Alert() {
+  const { alerts, volume } = useKuro()
+  if (!alerts.length) return null
+  const { id, title, task } = alerts[0]
+  return (
+    <aside className="alert">
+      <strong>
+        <Bell size={15} />
+        <span>{title}</span>
+      </strong>
+      <div>
+        <button onClick={() => send(task ? 'done' : 'dismiss', id)}>
+          {task ? '已完成' : '知道啦'}
+        </button>
+        <button onClick={() => send('snooze', id)}>10 分钟后</button>
+        {task && (
+          <button
+            aria-label="重播任务提示音"
+            title="重播任务提示音"
+            onClick={() => void chime('task', volume)}
+          >
+            <Volume2 size={14} />
+          </button>
+        )}
+        <button aria-label="关闭提醒" onClick={() => send('dismiss', id)}>
+          <X size={14} />
+        </button>
+      </div>
+    </aside>
+  )
+}
+function Floating() {
+  const { size, alerts, quiet } = useKuro()
+  const unread = useUnread()
+  const { pose, play, touch, since } = usePose()
+  const [tip, showTip] = useState(true)
+  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  useEffect(() => {
+    api?.onPlay(() => play('hug'))
+    const timer = setTimeout(() => showTip(false), 7500)
+    let hit = false
+    function detect(e: MouseEvent) {
+      const puppy = document.querySelector('.puppy')!
+      const dog = puppy.getBoundingClientRect()
+      const down = puppy.classList.contains('sleep')
+      const playing = puppy.classList.contains('play')
+      const dx = (e.clientX - dog.left) / dog.width - 0.5,
+        dy = (e.clientY - dog.top) / dog.height
+      const inside =
+        !!document.elementFromPoint(e.clientX, e.clientY)?.closest('aside') ||
+        (Math.abs(dx + (down ? 0.08 : 0)) < 0.28 &&
+          dy > (down ? 0.313 : 0.041) &&
+          dy < (down ? 0.91 : 0.61)) ||
+        (Math.abs(dx - 0.066) < 0.342 && dy > 0.594 && dy < 0.953) ||
+        (playing && Math.abs(dx) < 0.428 && dy > 0.23 && dy < 0.956)
+      if (hit !== inside) {
+        hit = inside
+        api?.hit(inside)
+      }
+    }
+    window.addEventListener('mousemove', detect)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('mousemove', detect)
+    }
+  }, [])
+  function end(cancel = false) {
+    if (!drag.current) return
+    const moved = drag.current.moved
+    drag.current = null
+    api?.move('end')
+    if (moved || cancel) play(null)
+    else touch()
+  }
+  return (
+    <div
+      className="floating"
+      onContextMenu={(e) => {
+        e.preventDefault()
+        api?.menu()
+      }}
+    >
+      <Alert />
+      {!alerts.length && !quiet && <MailTip />}
+      {!alerts.length && !unread.length && tip && (
+        <small>双击打开{petName}的小窝 · 右键看菜单</small>
+      )}
+      <div
+        style={{ width: size, height: size }}
+        onDoubleClick={() => api?.page('home')}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          drag.current = { x: e.screenX, y: e.screenY, moved: false }
+          api?.move('start')
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current
+          if (!d) return
+          if (!d.moved && Math.hypot(e.screenX - d.x, e.screenY - d.y) > 3) {
+            d.moved = true
+            play('drag', 60000)
+          }
+          if (d.moved) api?.move('drag')
+        }}
+        onPointerUp={() => end()}
+        onPointerCancel={() => end(true)}
+      >
+        <Puppy floating pose={pose} since={since} onPat={touch} />
+      </div>
+    </div>
+  )
+}
+function Face({ i }: { i: number }) {
+  const colors = ['#ffcb4d', '#ffa889', '#a9d5a0', '#b5b5e6', '#9dc9ec']
+  return (
+    <svg viewBox="0 0 48 48" width="46" height="46" aria-hidden>
+      <circle cx="24" cy="24" r="22" fill={colors[i]} />
+      <g fill="#ff7a67" opacity=".46">
+        <ellipse cx="11.9" cy="28" rx="4" ry="2.3" />
+        <ellipse cx="36.1" cy="28" rx="4" ry="2.3" />
+      </g>
+      <g stroke="#493c37" strokeWidth="2.35" strokeLinecap="round" fill="none">
+        {i === 0 ? (
+          <path d="M12 22q3-7 7 0m10 0q3-7 7 0" />
+        ) : i === 3 ? (
+          <path d="M12 22q3 4 7 0m10 0q3 4 7 0" />
+        ) : (
+          <path d="M16 20v3m16-3v3" />
+        )}
+        {i === 0 ? (
+          <path fill="#533429" d="M18 27Q24 30 30 27Q24 40 18 27Z" />
+        ) : (
+          <path d={['', 'M19 28q5 6 10 0', 'M20 28q4 2 8 0', 'M21 30h6', 'M20 31q4-5 8 0'][i]} />
+        )}
+        {i === 4 && <path d="M12 16l5-2m14 0l5 2" />}
+      </g>
+      {i === 4 && <path d="M34 24Q28 33 34 33Q40 33 34 24" fill="#effaff" />}
+    </svg>
+  )
+}
+function TaskList({ home, add, cheer }: { home: boolean; add: () => void; cheer: () => void }) {
+  const { tasks } = useKuro()
+  const filtered = tasks.filter(
+    (t) => !home || !t.due || localDay(new Date(t.due)) <= localDay(new Date()),
+  )
+  const sorted = [...filtered].sort(
+    (a, b) => Number(a.done) - Number(b.done) || (a.due || Infinity) - (b.due || Infinity),
+  )
+  function finish(t: Task) {
+    send('done', t.id)
+    if (!t.done) cheer()
+  }
+  return (
+    <section className="card tasks">
+      <div className="row">
+        <h2>
+          <ListChecks />
+          {home ? '今日任务' : '我的任务'}
+          <span className="count">
+            {filtered.filter((t) => t.done).length} / {sorted.length}
+          </span>
+        </h2>
+        <button className="add" onClick={add} aria-label="添加任务">
+          <Plus size={19} />
+          {!home && '添加任务'}
+        </button>
+      </div>
+      {!sorted.length ? (
+        <div className="empty">
+          <div className="doodle">
+            <ListChecks strokeWidth={1.6} size={32} />
+            <PawPrint size={24} fill="#eab263" />
+          </div>
+          <span>{home ? '今天还没有任务' : '任务清单还是空的'}</span>
+          <button onClick={add}>
+            <Plus size={15} /> 添加任务
+          </button>
+        </div>
+      ) : (
+        <div className="task-list">
+          {sorted.map((t) => (
+            <div className={'item ' + (t.done ? 'completed' : '')} key={t.id}>
+              <button
+                role="checkbox"
+                aria-checked={t.done}
+                aria-label={t.title}
+                onClick={() => finish(t)}
+                className="check"
+              >
+                {t.done && <Check size={15} />}
+              </button>
+              <span>{t.title}</span>
+              {!!t.due && (
+                <time className={!t.done && t.due < Date.now() ? 'over' : ''}>{when(t.due)}</time>
+              )}
+              <button
+                className="delete"
+                onClick={() => send('delete', t.id)}
+                aria-label={'删除' + t.title}
+              >
+                <Trash2 size={15} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+function NewTask({
+  close,
+  saved,
+}: {
+  close: () => void
+  saved: (title: string, due: number) => void
+}) {
+  const [input, setInput] = useState('')
+  const [parsed, setParsed] = useState(() => parseTask(''))
+  const [literal, setLiteral] = useState(false)
+  const [manual, setManual] = useState<string>()
+  const [error, showError] = useState(false)
+  const title = literal ? input.trim() : parsed.title
+  const auto = !literal && !!parsed.due
+  const suggested = new Date(parsed.due)
+  const due =
+    manual ??
+    (auto
+      ? localDay(suggested) + 'T' + pad(suggested.getHours()) + ':' + pad(suggested.getMinutes())
+      : '')
+  const issue = !literal && manual === undefined && parsed.issue
+  const relative = auto && manual === undefined && !!parsed.delay
+  const timestamp =
+    manual !== undefined ? (manual ? new Date(manual).getTime() : 0) : auto ? parsed.due : 0
+  const past = !!due && !relative && (!timestamp || timestamp <= Date.now())
+  function description() {
+    if (manual !== undefined) return manual ? '已手动设置时间' : '不设提醒'
+    if (!auto) return '不设提醒'
+    if (relative) return '从保存时开始计时'
+    return '星期' + '日一二三四五六'[suggested.getDay()] + ' · ' + when(parsed.due, true)
+  }
+  function change(value: string) {
+    setInput(value)
+    setParsed(parseTask(value))
+    showError(false)
+    if (!value) setLiteral(false)
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!title || issue) return
+    const at = relative ? Date.now() + parsed.delay : timestamp
+    if (due && (!at || at <= Date.now())) {
+      showError(true)
+      return
+    }
+    send('add', crypto.randomUUID(), { title, due: at })
+    saved(title, at)
+    close()
+  }
+  return (
+    <div
+      className="veil"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) close()
+      }}
+    >
+      <form role="dialog" aria-label="新任务" className="card dialog" onSubmit={submit}>
+        <div className="row">
+          <h2>添加任务</h2>
+          <button type="button" onClick={close} aria-label="取消">
+            <X size={20} />
+          </button>
+        </div>
+        <div className="phrase">
+          <input
+            autoFocus
+            aria-label="任务内容"
+            placeholder="试试「明天下午三点提醒我开会」"
+            value={input}
+            maxLength={80}
+            onChange={(e) => change(e.target.value)}
+          />
+          {!input && (
+            <div className="samples">
+              {['半小时后取快递', '下周一早上九点开会'].map((s) => (
+                <button type="button" key={s} onClick={() => change(s)}>
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
+          {(auto || parsed.issue || literal || title !== input.trim()) && (
+            <div className="suggestion" aria-live="polite">
+              <Sparkles size={16} />
+              <div>
+                <strong>{issue || title || '还需要写下任务内容'}</strong>
+                {!issue && <small>{description()}</small>}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setLiteral(!literal)
+                  showError(false)
+                }}
+              >
+                {literal ? '识别时间' : '用原文'}
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="remind-at">
+          <div className="row">
+            <label htmlFor="task-time">
+              {auto && manual === undefined ? '提醒时间（已识别）' : '提醒时间（可选）'}
+            </label>
+            {manual !== undefined && auto && (
+              <button
+                type="button"
+                onClick={() => {
+                  setManual(undefined)
+                  showError(false)
+                }}
+              >
+                恢复识别时间
+              </button>
+            )}
+          </div>
+          <input
+            id="task-time"
+            aria-label="提醒时间"
+            type="datetime-local"
+            value={due}
+            onChange={(e) => {
+              setManual(e.target.value)
+              showError(false)
+            }}
+          />
+        </div>
+        {(error || past) && (
+          <small role="alert" className="over">
+            这个时间已过，请选择未来的时间。
+          </small>
+        )}
+        <button className="dark" disabled={!title || !!issue || past}>
+          保存任务
+        </button>
+      </form>
+    </div>
+  )
+}
+function MoodCard({
+  home,
+  choose,
+  history,
+}: {
+  home: boolean
+  choose: (i: number) => void
+  history: () => void
+}) {
+  const { moods: logs } = useKuro()
+  const [latest] = logs
+  return (
+    <section className="card mood">
+      <div className="row">
+        <h2>
+          <Smile />
+          {home ? '今天心情怎么样？' : '心情日记'}
+        </h2>
+        {home && (
+          <button onClick={history} aria-label="心情记录">
+            <ChevronRight size={20} />
+          </button>
+        )}
+      </div>
+      <div className="faces">
+        {moods.map((m, i) => (
+          <button key={m} onClick={() => choose(i)}>
+            <Face i={i} />
+            {m}
+          </button>
+        ))}
+      </div>
+      {home ? (
+        <div className="note">
+          <PawPrint size={17} fill="currentColor" />
+          {latest ? words[latest.mood] : '选一个表情，告诉我你今天的心情吧。'}
+        </div>
+      ) : (
+        <div className="logs">
+          {!latest ? (
+            <p>选一个表情，记下此刻的感受。</p>
+          ) : (
+            logs.map((l) => (
+              <div className="item" key={l.at}>
+                <Face i={l.mood} />
+                {moods[l.mood]}
+                <span>{words[l.mood]}</span>
+                <time>{when(l.at, true)}</time>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+function Toggle({ on, label, toggle }: { on: boolean; label: string; toggle: () => void }) {
+  return (
+    <button aria-label={label} role="switch" aria-checked={on} className="switch" onClick={toggle}>
+      <i />
+    </button>
+  )
+}
+function Reminders() {
+  const { reminders, quiet } = useKuro()
+  return (
+    <section className="card">
+      <h2>
+        <Bell />
+        生活提醒
+      </h2>
+      <p>
+        {quiet
+          ? '安静陪伴已开启，生活提醒已静音。'
+          : '打开开关后开始计时，' + petName + '会按间隔来提醒你。'}
+      </p>
+      {reminders.map((r, i) => {
+        const Icon = [Droplets, Coffee, Eye][i]
+        const set = (enabled: boolean, minutes = r.minutes) =>
+          send('reminder', r.id, { enabled, minutes })
+        return (
+          <div className="item setting" key={r.id}>
+            <Icon />
+            <strong>{r.title}</strong>
+            <span>{r.next && !quiet ? '下次 ' + when(r.next) : ''}</span>
+            <select
+              aria-label={r.title + '间隔'}
+              value={r.minutes}
+              onChange={(e) => set(!!r.next, +e.target.value)}
+            >
+              {[1, 15, 20, 30, 45, 60, 90, 120].map((n) => (
+                <option key={n} value={n}>
+                  每 {n} 分钟
+                </option>
+              ))}
+            </select>
+            <Toggle on={!!r.next} toggle={() => set(!r.next)} label={r.title} />
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+function Settings() {
+  const s = useKuro()
+  const volume = s.volume ?? defaultVolume
+  return (
+    <section className="card">
+      <h2>
+        <Settings2 />
+        陪伴设置
+      </h2>
+      {s.loginStatus && (
+        <div className="item setting">
+          <Power />
+          <strong>开机自启</strong>
+          <span aria-live="polite">
+            {s.loginStatus.pending
+              ? '请在系统设置的「登录项与扩展」中允许 Kuro'
+              : s.loginStatus.error
+                ? '操作未成功，请检查系统设置中的 Kuro 登录项'
+                : '登录 Mac 后自动启动，不打开小窝'}
+          </span>
+          <Toggle
+            on={s.loginStatus.enabled}
+            toggle={() => send('login', undefined, !s.loginStatus?.enabled)}
+            label="开机自启"
+          />
+        </div>
+      )}
+      <div className="item setting">
+        <Moon />
+        <strong>安静陪伴</strong>
+        <span>让小狗打盹，保留任务提醒</span>
+        <Toggle on={s.quiet} toggle={() => send('quiet', undefined, !s.quiet)} label="安静陪伴" />
+      </div>
+      <div className="item setting">
+        <Volume2 />
+        <strong>提示音</strong>
+        <span>{s.quiet ? '安静陪伴期间自动静音' : '新消息和任务到期时播放'}</span>
+        <Toggle
+          on={s.sound !== false}
+          toggle={() => send('sound', undefined, s.sound === false)}
+          label="提示音"
+        />
+      </div>
+      <div className="item setting">
+        <Volume2 />
+        <strong>提示音量</strong>
+        <span>{volume}%</span>
+        <input
+          type="range"
+          aria-label="提示音量"
+          min="5"
+          max="100"
+          step="5"
+          value={volume}
+          onChange={(e) => send('volume', undefined, +e.target.value)}
+        />
+        <button className="audition" onClick={() => void chime('mail', volume)}>
+          试听消息音
+        </button>
+        <button className="audition" onClick={() => void chime('task', volume)}>
+          试听任务音
+        </button>
+      </div>
+      {api && (
+        <>
+          <div className="item setting">
+            <PawPrint />
+            <strong>显示桌宠</strong>
+            <span>拖动换位置，双击打开小窝，右键看菜单</span>
+            <Toggle
+              on={s.visible}
+              toggle={() => send('visible', undefined, !s.visible)}
+              label="显示桌宠"
+            />
+          </div>
+          <div className="item setting">
+            <Settings2 />
+            <strong>桌宠大小</strong>
+            <span>{s.size} px</span>
+            <input
+              type="range"
+              min="124"
+              max="300"
+              step="4"
+              value={s.size}
+              aria-label="桌宠大小"
+              onChange={(e) => send('size', undefined, +e.target.value)}
+            />
+          </div>
+        </>
+      )}
+      <p>
+        数据只保存在本机。
+        {api ? '关闭小窝后仍能提醒，退出桌宠后停止。' : '网页预览需要保持页面打开。'}
+      </p>
+    </section>
+  )
+}
+function Panel() {
+  const [page, go] = useState<Page>('home')
+  const [report, select] = useState<Report | null>()
+  const unread = useUnread()
+  const [modal, show] = useState(false)
+  const [confirmation, confirmTask] = useState('')
+  useEffect(() => {
+    if (!confirmation) return
+    const timer = setTimeout(() => confirmTask(''), 3500)
+    return () => clearTimeout(timer)
+  }, [confirmation])
+  const [now, clock] = useState(new Date())
+  const { pose, play, mode, choose, touch, since } = usePose()
+  const [seconds, count] = useState(0)
+  const { quiet } = useKuro()
+  const h = now.getHours()
+  const greeting =
+    h < 5 ? '夜深啦' : h < 11 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好'
+  const breathing = pose === 'breathe'
+  const sleeping = mode === 'sleep'
+  const playing = mode === 'play'
+  useEffect(() => {
+    const timer = setInterval(() => clock(new Date()), 10000)
+    api?.onPage((p, id) => {
+      const next = p === 'inbox' && id ? api?.report(id) : undefined
+      select(next)
+      if (next) send('readMail', next.id)
+      document.querySelector('.panel')?.scrollTo(0, 0)
+      show(false)
+      go(p)
+    })
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') show(false)
+    }
+    window.addEventListener('keydown', key)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('keydown', key)
+    }
+  }, [])
+  useEffect(() => {
+    if (!breathing) return
+    const start = Date.now()
+    count(0)
+    const timer = setInterval(() => count(Math.floor((Date.now() - start) / 1000)), 250)
+    return () => clearInterval(timer)
+  }, [breathing])
+  function hug() {
+    play('hug', 3400)
+    api?.play()
+  }
+  const home = page === 'home'
+  return (
+    <div className="panel">
+      <header className={api ? 'mac' : ''}>
+        <button className="logo" onClick={() => go('home')}>
+          <img src={portrait} alt="" />
+          {petName}
+        </button>
+        <nav>
+          {nav.map(([key, name, Icon]) => (
+            <button
+              key={key}
+              className={page === key ? 'active' : ''}
+              onClick={() => {
+                select(undefined)
+                go(key)
+              }}
+            >
+              <Icon size={17} />
+              {name}
+              {key === 'inbox' && unread.length > 0 && <i aria-label="有未读报告" />}
+            </button>
+          ))}
+        </nav>
+        <div className="tools">
+          <button
+            className={quiet ? 'active' : ''}
+            aria-label="安静陪伴"
+            title="安静陪伴"
+            aria-pressed={quiet}
+            onClick={() => send('quiet', undefined, !quiet)}
+          >
+            <Moon />
+          </button>
+          <button
+            className={page === 'settings' ? 'active' : ''}
+            onClick={() => go('settings')}
+            aria-label="设置"
+          >
+            <Settings2 />
+          </button>
+        </div>
+      </header>
+      <main className={home ? 'home' : 'inner'}>
+        {home && (
+          <div className="hero">
+            <div className="intro">
+              <div className="date">
+                <CalendarDays size={16} />
+                {now.getMonth() + 1} 月 {now.getDate()} 日 <b>·</b>{' '}
+                {'星期' + '日一二三四五六'[now.getDay()]}
+              </div>
+              <h1>
+                {breathing ? (seconds % 8 < 4 ? '慢慢吸气' : '轻轻呼气') : greeting + '呀！'}{' '}
+                <PawPrint fill="currentColor" />
+              </h1>
+              <p>
+                {breathing
+                  ? '跟着我的节奏  ·  还剩 ' + Math.max(0, 56 - seconds) + ' 秒'
+                  : pose === 'hug'
+                    ? '给你一个大大的拥抱，辛苦啦。'
+                    : pose === 'pat'
+                      ? '嘿嘿，最喜欢你摸我的头了！'
+                      : pose === 'cheer'
+                        ? '又完成一件事，真棒！'
+                        : pose === 'sleep'
+                          ? '呼噜呼噜……摸摸头就能叫醒我。'
+                          : pose === 'play'
+                            ? '接住啦！点我再抛一次吧。'
+                            : quiet
+                              ? '我就在这里，安静地陪着你。'
+                              : '我是' + petName + '，今天也陪着你。'}
+              </p>
+              <div className="actions">
+                <button className="dark" onClick={hug}>
+                  <Heart size={17} fill="#f7a79b" stroke="#f7a79b" />
+                  抱抱我
+                </button>
+                <button
+                  className="light toy"
+                  aria-pressed={playing}
+                  onClick={() => choose(playing ? (quiet ? 'sleep' : 'idle') : 'play')}
+                >
+                  <Volleyball size={18} />
+                  {playing ? '收球' : '玩球'}
+                </button>
+                <button
+                  className="light nap"
+                  aria-pressed={sleeping}
+                  onClick={() => choose(sleeping ? 'idle' : 'sleep')}
+                >
+                  {sleeping ? <Sun size={17} /> : <MoonStar size={17} />}
+                  {sleeping ? '叫醒' : '睡觉'}
+                </button>
+                <button
+                  className="light"
+                  onClick={() => {
+                    count(0)
+                    play(breathing ? null : 'breathe', 56000)
+                  }}
+                >
+                  <Wind size={18} />
+                  {breathing ? '结束练习' : '一起呼吸'}
+                </button>
+              </div>
+            </div>
+            <Puppy pose={pose} since={since} onPat={touch} />
+          </div>
+        )}
+        <div className="grid">
+          {(home || page === 'tasks') && (
+            <TaskList
+              home={home}
+              add={() => show(true)}
+              cheer={() => {
+                play('cheer')
+                api?.play()
+              }}
+            />
+          )}
+          {(home || page === 'mood') && (
+            <MoodCard
+              home={home}
+              history={() => go('mood')}
+              choose={(i) => {
+                send('mood', undefined, i)
+                hug()
+              }}
+            />
+          )}
+          {page === 'reminders' && <Reminders />}
+          {page === 'settings' && <Settings />}
+          {page === 'inbox' && <Inbox report={report} />}
+        </div>
+      </main>
+      {modal && (
+        <NewTask
+          close={() => show(false)}
+          saved={(title, due) => {
+            if (home && due && localDay(new Date(due)) > localDay(new Date()))
+              confirmTask(title + ' · ' + when(due, true))
+          }}
+        />
+      )}
+      {!modal && home && confirmation && (
+        <div role="status" className="task-saved">
+          <Check size={16} />
+          <span>已添加 {confirmation}</span>
+          <button
+            onClick={() => {
+              go('tasks')
+              confirmTask('')
+            }}
+          >
+            查看任务
+          </button>
+        </div>
+      )}
+      <Alert />
+    </div>
+  )
+}
+createRoot(document.getElementById('root')!).render(floating ? <Floating /> : <Panel />)
