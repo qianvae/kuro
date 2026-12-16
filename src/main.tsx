@@ -198,7 +198,11 @@ function Floating() {
       <Alert />
       {!alerts.length && !quiet && <MailTip />}
       {!alerts.length && !unread.length && tip && (
-        <small>双击打开{petName}的小窝 · 右键看菜单</small>
+        <small>
+          {pose === 'idle' && !quiet
+            ? '来回划过头顶摸摸我 · 双击打开小窝'
+            : '双击打开小窝 · 右键看菜单'}
+        </small>
       )}
       <div
         style={{ width: size, height: size }}
@@ -787,7 +791,7 @@ function Panel() {
                     : pose === 'belly'
                       ? '肚皮也给你摸摸～'
                       : pose === 'pat'
-                        ? '嘿嘿，最喜欢你摸我的头了！'
+                        ? '嘿嘿，再来回摸几下试试～'
                         : pose === 'cheer'
                           ? '又完成一件事，真棒！'
                           : pose === 'sleep'
