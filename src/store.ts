@@ -5,6 +5,13 @@
 import { useSyncExternalStore } from 'react'
 import { initial, update, snapshot, newCue } from '../desktop/state.mjs'
 import { chime } from './chime'
+export type Reminder = {
+  id: string
+  title: string
+  next: number
+  minutes: number
+  custom?: boolean
+}
 export type Task = { id: string; title: string; due: number; done: boolean; fired: boolean }
 export type Page = 'morning' | 'home' | 'tasks' | 'reminders' | 'mood' | 'settings' | 'inbox'
 // 列表只需要摘要、条目数和投递时间。date 表示报告所属日期，at 是文件修改时间，补发时两者可能不同。
@@ -42,7 +49,7 @@ export type State = {
   tasks: Task[]
   moods: { mood: number; at: number }[]
   alerts: { id: string; title: string; task: boolean }[]
-  reminders: { id: string; title: string; next: number; minutes: number }[]
+  reminders: Reminder[]
   quiet: boolean
   sound?: boolean
   volume?: number

@@ -1050,3 +1050,113 @@ nav i {
 .puppy.news {
   cursor: pointer;
 }
+
+/* 提醒内容可以换行，右侧的间隔和开关始终对齐。 */
+.reminders > p {
+  margin: 13px 0 12px;
+}
+.reminder-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: #fff1d5;
+  color: #b27621;
+  flex-shrink: 0;
+}
+.reminder-icon.water {
+  background: #e7f2fc;
+  color: #5386b4;
+}
+.reminder-icon.eyes {
+  background: #e2f3e8;
+  color: #498566;
+}
+.reminder-icon.stretch {
+  background: #faeade;
+  color: #b36b40;
+}
+.reminder-info {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.reminder-info small {
+  display: block;
+  margin-top: 4px;
+  color: var(--sub);
+}
+.reminder select {
+  width: 146px;
+  flex-shrink: 0;
+}
+.edit-reminder {
+  color: var(--sub);
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+.edit-reminder:hover {
+  background: #f6f3ee;
+  color: var(--ink);
+}
+.reminder-dialog {
+  margin: auto;
+  border: 1px solid var(--line);
+  border-radius: 23px;
+  color: var(--ink);
+}
+.reminder-dialog::backdrop {
+  background: #30221038;
+}
+.reminder-dialog form {
+  display: grid;
+  margin-top: 22px;
+  gap: 20px;
+}
+.reminder-dialog p {
+  line-height: 1.7;
+  margin: 22px 0;
+  overflow-wrap: anywhere;
+}
+.reminder-dialog small:not(.over) {
+  color: var(--sub);
+}
+.reminder-interval,
+.reminder-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.reminder-interval input {
+  width: 82px;
+}
+.reminder-interval .samples {
+  margin: 0 0 0 auto;
+  gap: 6px;
+}
+.reminder-interval button[aria-pressed='true'] {
+  background: #ffdf91;
+  color: #634323;
+}
+.reminder-actions {
+  justify-content: flex-end;
+}
+.remove-reminder {
+  margin-right: auto;
+  color: #b34f37;
+}
+@media (max-width: 600px) {
+  .reminder {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .reminder-info {
+    flex-basis: calc(100% - 108px);
+  }
+  .reminder select {
+    margin-left: auto;
+  }
+}

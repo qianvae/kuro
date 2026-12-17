@@ -24,6 +24,7 @@ import {
   Volleyball,
   Volume2,
   PawPrint,
+  Pencil,
   Power,
   Plus,
   Settings2,
@@ -34,7 +35,17 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import { api, floating, send, useKuro, type Page, type Activity, type Report } from './store'
+import {
+  api,
+  floating,
+  send,
+  useKuro,
+  type Page,
+  type Activity,
+  type Report,
+  type Reminder,
+} from './store'
+import { ReminderEditor } from './ReminderEditor'
 import { Briefing, MorningTip } from './Briefing'
 import {
   dayKey as localDay,
@@ -568,44 +579,83 @@ function Toggle({ on, label, toggle }: { on: boolean; label: string; toggle: () 
     </button>
   )
 }
-// 开关和间隔选择器发送同一种动作。组件传入“是否启用”和分钟数，下一次触发时刻由 state.mjs 计算。
+// 列表会在新增和删除时重新排序，图标跟随稳定的 ID，避免第 4 项取到不存在的组件。
+const reminderIcons = new Map([
+  ['water', Droplets],
+  ['stretch', Coffee],
+  ['eyes', Eye],
+])
+const intervals = [1, 15, 20, 30, 45, 60, 90, 120]
+
 function Reminders() {
   const { reminders, quiet } = useKuro()
+  // undefined 关闭弹窗，null 新增，有对象时编辑原有提醒。
+  const [editor, edit] = useState<Reminder | null>()
   return (
-    <section className="card">
-      <h2>
-        <Bell />
-        生活提醒
-      </h2>
+    <section className="card reminders">
+      <div className="row">
+        <h2>
+          <Bell />
+          生活提醒
+        </h2>
+        <button className="add" onClick={() => edit(null)}>
+          <Plus size={18} />
+          添加提醒
+        </button>
+      </div>
       <p>
         {quiet
-          ? '安静陪伴已开启，生活提醒已静音。'
-          : '打开开关后开始计时，' + petName + '会按间隔来提醒你。'}
+          ? '安静陪伴已开启，生活提醒继续计时，暂时不弹出气泡。'
+          : '开启后，' + petName + '会按间隔提醒你。调整间隔后重新计时。'}
       </p>
-      {reminders.map((r, i) => {
-        const Icon = [Droplets, Coffee, Eye][i]
+      {reminders.map((r) => {
+        const Icon = reminderIcons.get(r.id) ?? Bell
         const set = (enabled: boolean, minutes = r.minutes) =>
           send('reminder', r.id, { enabled, minutes })
+        // 非预设值也要留在菜单里，否则原生 select 会错误地显示第一项。
+        const options = intervals.includes(r.minutes)
+          ? intervals
+          : [...intervals, r.minutes].sort((a, b) => a - b)
         return (
-          <div className="item setting" key={r.id}>
-            <Icon />
-            <strong>{r.title}</strong>
-            <span>{r.next && !quiet ? '下次 ' + when(r.next) : ''}</span>
+          <div className="item setting reminder" key={r.id}>
+            <div className={'reminder-icon ' + (r.custom ? 'custom' : r.id)}>
+              <Icon size={20} />
+            </div>
+            <div className="reminder-info">
+              <strong>{r.title}</strong>
+              <small>{!r.next ? '已关闭' : quiet ? '安静陪伴中' : '下次 ' + when(r.next)}</small>
+            </div>
+            {r.custom && (
+              <button
+                className="edit-reminder"
+                title="编辑提醒"
+                aria-label={'编辑' + r.title}
+                onClick={() => edit(r)}
+              >
+                <Pencil size={16} />
+              </button>
+            )}
             <select
               aria-label={r.title + '间隔'}
               value={r.minutes}
-              onChange={(e) => set(!!r.next, +e.target.value)}
+              onChange={(e) =>
+                e.target.value === 'custom' ? edit(r) : set(!!r.next, +e.target.value)
+              }
             >
-              {[1, 15, 20, 30, 45, 60, 90, 120].map((n) => (
+              {options.map((n) => (
                 <option key={n} value={n}>
                   每 {n} 分钟
                 </option>
               ))}
+              {r.custom && <option value="custom">自定义间隔…</option>}
             </select>
             <Toggle on={!!r.next} toggle={() => set(!r.next)} label={r.title} />
           </div>
         )
       })}
+      {editor !== undefined && (
+        <ReminderEditor reminder={editor ?? undefined} close={() => edit(undefined)} />
+      )}
     </section>
   )
 }

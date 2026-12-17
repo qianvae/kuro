@@ -45,6 +45,12 @@ export function initial() {
     ],
   }
 }
+// 每条生活提醒用同一份规则校验。表单负责即时反馈，主进程仍要独立校验来自窗口的动作。
+export const reminderTitleLimit = 30
+export const reminderMaxMinutes = 1440
+export function validInterval(minutes) {
+  return Number.isInteger(minutes) && minutes >= 1 && minutes <= reminderMaxMinutes
+}
 const minute = 60000
 export function update(state, action, now = Date.now()) {
   // 在副本上修改嵌套数组，保留旧值给提示音和动画做前后比较。无效动作直接返回原引用。
@@ -121,9 +127,41 @@ export function update(state, action, now = Date.now()) {
       s.tasks = s.tasks.filter((t) => t.id !== id)
       clearAlert()
       break
+    // 新增后立即开始计时。任务和生活提醒共用气泡队列，ID 不能冲突。
+    // 只有新建项带 custom 标记，旧版存档中的三项默认提醒无需迁移。
+    case 'addReminder':
+    case 'editReminder': {
+      const title = typeof value?.title === 'string' ? value.title.trim() : ''
+      if (!title || title.length > reminderTitleLimit || !validInterval(value.minutes)) return state
+      const minutes = value.minutes
+      if (type === 'addReminder') {
+        if (typeof id !== 'string' || !id.trim() || task || reminder) return state
+        s.reminders.unshift({ id, title, minutes, next: now + minutes * minute, custom: true })
+      } else {
+        if (!reminder?.custom) return state
+        reminder.title = title
+        if (minutes !== reminder.minutes) {
+          // 修改间隔时重新计时，已关闭的提醒仍保持关闭。
+          reminder.minutes = minutes
+          if (reminder.next) reminder.next = now + minutes * minute
+          clearAlert()
+        } else {
+          // 只改名要保留倒计时和“10 分钟后”的选择，并更新已经弹出的气泡。
+          const alert = s.alerts.find((a) => a.id === id)
+          if (alert) alert.title = title
+        }
+      }
+      break
+    }
+    case 'deleteReminder':
+      if (!reminder?.custom) return state
+      s.reminders = s.reminders.filter((r) => r.id !== id)
+      clearAlert()
+      break
     case 'reminder':
-      if (!reminder) return state
-      reminder.minutes = Math.min(1440, Math.max(1, Math.round(Number(value.minutes) || 1)))
+      if (!reminder || !validInterval(value?.minutes) || typeof value.enabled !== 'boolean')
+        return state
+      reminder.minutes = value.minutes
       reminder.next = value.enabled ? now + reminder.minutes * minute : 0
       clearAlert()
       break

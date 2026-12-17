@@ -160,6 +160,23 @@ node --input-type=module -e "import { touchMotion } from './src/motion.mjs'; for
 
 想改握爪时长，记得同步检查两处。`reactions` 控制 React 何时结束动作，单位是毫秒。`touchMotion` 控制抬爪和落地的节奏，单位是秒。可以用 [动作单测](../tests/motion.test.mjs) 检查权重，再看 [桌面点击测试](../tests/touch-desktop.mjs) 怎样用同一组比例点击两种尺寸的画布。
 
+## 第六课　自己添加一条生活提醒
+
+试着添加「放松一下肩颈」，间隔选 37 分钟。这个例子用到了三个不同的值。
+
+| 字段 | 例子 | 为什么要保存 |
+| --- | --- | --- |
+| `minutes` | 37 | 用户选的周期。关闭后保留，方便下次启用。 |
+| `next` | 当前时间戳加 37 × 60000 | 下一次触发的绝对时间。0 表示关闭。重启后可以直接判断是否到期。 |
+| `custom` | true | 标记允许改名、删除的自定义项。旧存档没有这个字段，原有三条提醒仍能使用。 |
+
+1. 在 [ReminderEditor.tsx](../src/ReminderEditor.tsx) 的 `submit` 中看表单怎样发送 `addReminder`。输入过程保留在组件中，按 Escape 不会影响计时。
+2. 在 [state.mjs](../desktop/state.mjs) 中对照 `addReminder`、`editReminder` 和 `reminder`。前两个负责自定义项的创建与编辑，最后一个负责所有提醒的快速调节和开关。每条提醒有独立 ID，所以改名字时仍能找到同一个气泡。
+3. [main.tsx](../src/main.tsx) 的 `Reminders` 会把 37 加入这条提醒的下拉菜单。图标按 ID 查找，新建项排到第一行也不会改变喝水提醒的图标。
+4. 主进程原有的 `tick` 检查所有启用的提醒。一次检查结束后，下一次时间按检查时刻和周期计算。点击「10 分钟后」只临时改变 `next`，之后仍按 37 分钟循环。删除时要同时清理 `reminders` 和 `alerts`。
+
+可以运行 `node --test tests/state.test.mjs` 看模拟时间的测试。想跟着两个窗口走一遍，先运行 `npm run build`，再运行 [桌面测试](../tests/reminders-desktop.mjs) `node tests/reminders-desktop.mjs`。它会在独立的临时档案里启动两次大壮，验证重启后仍按原定时间提醒。
+
 ## 其他模块在哪里
 
 | 想弄明白的问题 | 阅读入口 |

@@ -124,3 +124,90 @@ test('收藏独立于已读状态，批量已读只处理当次列表，重启�
   assert.deepEqual(update(read, star).starredMail, [])
   assert.equal(update(read, { type: 'readBatch', value: [id] }), read)
 })
+
+// 通过传入时间快进整个周期。即使两条提醒同名，推迟和删除也只能影响对应的 ID。
+const custom = {
+  type: 'addReminder',
+  id: 'shoulders',
+  value: { title: '  放松一下肩颈  ', minutes: 37 },
+}
+test('自定义提醒保存即开启，重启后保留进度，推迟一次不改变周期', () => {
+  const old = initial()
+  const added = update(old, custom, 1000)
+  const restored = JSON.parse(JSON.stringify(snapshot(added)))
+  assert.deepEqual(restored.reminders.slice(1), old.reminders)
+  const due = 1000 + 37 * 60000
+  assert.deepEqual(restored.reminders[0], {
+    id: custom.id,
+    title: '放松一下肩颈',
+    minutes: 37,
+    custom: true,
+    next: due,
+  })
+  assert.equal(tick(restored, due - 1), restored)
+  const ringing = tick(restored, due)
+  assert.equal(newCue(restored, ringing), undefined)
+  const later = update(ringing, { type: 'snooze', id: custom.id }, due)
+  assert.equal(later.alerts.length, 0)
+  assert.equal(later.reminders[0].next, due + 600000)
+  const again = tick(later, due + 600000)
+  assert.equal(again.alerts.length, 1)
+  assert.equal(again.reminders[0].next, due + 600000 + 37 * 60000)
+})
+
+test('同名提醒独立计时，改名同步待处理气泡，删除只清理自身', () => {
+  const two = update(update(initial(), custom, 0), { ...custom, id: 'other' }, 0)
+  const due = tick(two, 37 * 60000)
+  const renamed = update(
+    due,
+    { type: 'editReminder', id: custom.id, value: { title: '活动肩膀', minutes: 37 } },
+    37 * 60000 + 42,
+  )
+  assert.deepEqual(
+    renamed.alerts.map((a) => a.title),
+    ['放松一下肩颈', '活动肩膀'],
+  )
+  assert.equal(renamed.reminders[1].next, 74 * 60000)
+  const removed = update(renamed, { type: 'deleteReminder', id: custom.id })
+  assert.deepEqual(
+    removed.alerts.map((a) => a.id),
+    ['other'],
+  )
+  assert.ok(!removed.reminders.some((r) => r.id === custom.id))
+  assert.equal(tick(removed, 74 * 60000).alerts.length, 1)
+})
+
+test('安静时跳过生活提醒，修改间隔重新计时，关闭后编辑不会重启', () => {
+  const enabled = update(initial(), custom, 0)
+  const quiet = update(enabled, { type: 'quiet', value: true })
+  const silent = tick(quiet, 37 * 60000)
+  assert.equal(silent.alerts.length, 0)
+  const awake = update(silent, { type: 'quiet', value: false })
+  const due = tick(awake, 74 * 60000)
+  assert.equal(due.alerts.length, 1)
+  const edit = { type: 'editReminder', id: custom.id, value: { title: '活动肩膀', minutes: 1440 } }
+  const reset = update(due, edit, 5000000)
+  assert.equal(reset.alerts.length, 0)
+  assert.equal(reset.reminders[0].next, 5000000 + 1440 * 60000)
+  const off = update(reset, {
+    type: 'reminder',
+    id: custom.id,
+    value: { enabled: false, minutes: 1440 },
+  })
+  const changed = update(off, { ...edit, value: { title: '肩颈', minutes: 1 } })
+  assert.equal(changed.reminders[0].next, 0)
+  assert.equal(tick(changed, 999999999), changed)
+})
+
+test('拒绝无效内容、间隔和重复 ID，默认提醒不能被改名或删除', () => {
+  const s = task()
+  for (const id of ['a', 'water', '', null]) assert.equal(update(s, { ...custom, id }), s)
+  for (const title of ['', '   ', 'x'.repeat(31), null])
+    assert.equal(update(s, { ...custom, value: { title, minutes: 20 } }), s)
+  for (const minutes of [0, 1.1, 1441, Infinity, NaN, '60', null]) {
+    assert.equal(update(s, { ...custom, value: { title: '肩颈', minutes } }), s)
+    assert.equal(update(s, { ...water, value: { enabled: true, minutes } }), s)
+  }
+  for (const type of ['deleteReminder', 'editReminder'])
+    assert.equal(update(s, { ...custom, type, id: 'water' }), s)
+})
