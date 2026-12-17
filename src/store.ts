@@ -49,9 +49,18 @@ export type GitStatus = {
   conflicts: number
 }
 export type CodexCommand = 'install' | 'check' | 'remove' | 'test' | 'dismiss' | 'open'
-export type CodexResult = 'ready' | 'off' | 'error' | 'repair' | 'ok'
+export type CodexResult = 'basic' | 'ready' | 'off' | 'error' | 'repair' | 'ok'
+export type CodexJob = {
+  id: number
+  project: string
+  status: 'running' | 'waiting' | 'replied'
+  started?: number
+  finished?: number
+}
 export type State = {
-  codexTip?: { test: boolean; project: string; at: number }
+  codexJobs?: CodexJob[]
+  codexWork?: 'running' | 'waiting'
+  codexTip?: { test?: boolean; approval?: boolean; duration?: number; project: string; at: number }
   lastStop?: number
   developer?: boolean
   projects?: string[]

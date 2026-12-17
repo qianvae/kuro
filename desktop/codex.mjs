@@ -1,5 +1,5 @@
 /**
- * Codex 联动由两部分组成。安装器只维护自己的 Stop 条目，接收器只处理经过筛选的短消息。
+ * Codex 联动由两部分组成。安装器只维护自己的命令条目，接收器只处理经过筛选的短消息。
  * 模块不依赖 Electron，测试可以在临时目录中启动真正的 Python 脚本和 Unix 套接字。
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -17,6 +17,16 @@ const quote = (path) => "'" + path.replaceAll("'", "'\\''") + "'"
 const source = fs.readFileSync(new URL('./codex-stop.py', import.meta.url))
 const version = createHash('sha256').update(source).digest('hex').slice(0, 12)
 
+const activitySource = fs.readFileSync(new URL('./codex-activity.py', import.meta.url))
+const activityVersion = createHash('sha256').update(activitySource).digest('hex').slice(0, 12)
+const activityNames = [
+  'UserPromptSubmit',
+  'PermissionRequest',
+  'PostToolUse',
+  'Interrupt',
+  'SessionEnd',
+]
+
 function writeAtomic(file, data) {
   const temp = file + '.' + randomUUID()
   fs.writeFileSync(temp, data, { mode: 0o600, flag: 'wx' })
@@ -33,8 +43,17 @@ export function codexSetup(dir, home = process.env.CODEX_HOME || join(homedir(),
   const script = join(folder, 'kuro-stop-' + version + '.py')
   const config = join(home, 'hooks.json')
   // 将脚本内容指纹放进命令，未来修改脚本后由 Codex 重新要求用户审阅。
-  const command = python + ' -I -S ' + quote(script)
-  const handler = { type: 'command', command, timeout: 2 }
+  // 旧 Stop 命令原样保留。新增事件使用独立脚本，老用户可以只启用原有的回复提醒。
+  const activity = join(folder, 'kuro-activity-' + activityVersion + '.py')
+  const command = (file) => ({
+    type: 'command',
+    command: python + ' -I -S ' + quote(file),
+    timeout: 2,
+  })
+  const handlers = [
+    ['Stop', command(script)],
+    ...activityNames.map((name) => [name, command(activity)]),
+  ]
   function read() {
     let raw
     try {
@@ -44,62 +63,89 @@ export function codexSetup(dir, home = process.env.CODEX_HOME || join(homedir(),
       if (e.code !== 'ENOENT') throw e
     }
     const data = raw === undefined ? { hooks: {} } : JSON.parse(raw)
-    if (
-      !data?.hooks ||
-      typeof data.hooks !== 'object' ||
-      Array.isArray(data.hooks) ||
-      ('Stop' in data.hooks &&
-        (!Array.isArray(data.hooks.Stop) ||
-          data.hooks.Stop.some((rule) => !Array.isArray(rule?.hooks))))
-    )
+    if (!data?.hooks || typeof data.hooks !== 'object' || Array.isArray(data.hooks))
       throw new Error('无法识别 hooks.json')
-    const rules = data.hooks.Stop ?? []
-    const installed = rules.some((rule) =>
-      rule.hooks.some((item) => isDeepStrictEqual(item, handler)),
-    )
-    return { data, rules, installed, raw }
+    const entries = handlers.map(([name, handler]) => {
+      const rules = name in data.hooks ? data.hooks[name] : []
+      if (!Array.isArray(rules) || rules.some((rule) => !Array.isArray(rule?.hooks)))
+        throw new Error('无法识别事件配置')
+      const installed = rules.some((rule) =>
+        rule.hooks.some((item) => isDeepStrictEqual(item, handler)),
+      )
+      return { name, handler, rules, installed }
+    })
+    return { data, entries, raw, installed: entries.some((e) => e.installed) }
   }
-  function validScript() {
-    return (
-      fs.existsSync(script) &&
-      fs.lstatSync(script).isFile() &&
-      fs.readFileSync(script).equals(source)
-    )
+  function validScript(file, bytes) {
+    return fs.existsSync(file) && fs.lstatSync(file).isFile() && fs.readFileSync(file).equals(bytes)
   }
   function configure(enable) {
-    const { data, rules, installed, raw } = read()
+    const { data, entries, raw } = read()
+    let changed = false
+    for (const { name, handler, rules, installed } of entries) {
+      if (installed === enable) continue
+      changed = true
+      if (enable) {
+        if (rules.some((rule) => rule.hooks.some((item) => item?.command === handler.command)))
+          throw new Error('已有自定义同名命令')
+        data.hooks[name] = [...rules, { hooks: [handler] }]
+      } else {
+        data.hooks[name] = rules.flatMap((rule) => {
+          const hooks = rule.hooks.filter((item) => !isDeepStrictEqual(item, handler))
+          if (hooks.length === rule.hooks.length) return [rule]
+          return hooks.length ? [{ ...rule, hooks }] : []
+        })
+        if (!data.hooks[name].length) delete data.hooks[name]
+      }
+    }
     if (enable) {
       fs.accessSync(python, fs.constants.X_OK)
-      if (!installed && rules.some((rule) => rule.hooks.some((item) => item?.command === command)))
-        throw new Error('已有自定义同名命令')
-      if (!validScript()) writeAtomic(script, source)
-      if (installed) return
-      data.hooks.Stop = [...rules, { hooks: [handler] }]
-    } else {
-      if (!installed) return
-      data.hooks.Stop = rules.flatMap((rule) => {
-        const hooks = rule.hooks.filter((item) => !isDeepStrictEqual(item, handler))
-        if (hooks.length === rule.hooks.length) return [rule]
-        return hooks.length ? [{ ...rule, hooks }] : []
-      })
-      if (!data.hooks.Stop.length) delete data.hooks.Stop
+      if (!validScript(script, source)) writeAtomic(script, source)
+      if (!validScript(activity, activitySource)) writeAtomic(activity, activitySource)
     }
+    if (!changed) return
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     if (read().raw !== raw) throw new Error('配置已变化')
     writeAtomic(config, JSON.stringify(data, null, 2) + '\n')
   }
   async function diagnose(test = false) {
-    const { installed } = read()
+    const { installed, entries } = read()
     if (!installed) return 'off'
-    if (!validScript()) return 'repair'
+    if (!entries[0].installed || !validScript(script, source)) return 'repair'
+    const full = entries.every((e) => e.installed)
+    if (full && !validScript(activity, activitySource)) return 'repair'
     // 直接启动同一份脚本验证收发。不能由此推断 Codex 已信任它。
     await run(python, ['-I', '-S', script, test ? '--test' : '--probe'], { timeout: 2500 })
-    return 'ready'
+    return full ? 'ready' : 'basic'
   }
-  return { folder, socket, script, config, configure, diagnose, installed: () => read().installed }
+  return {
+    folder,
+    socket,
+    script,
+    activity,
+    config,
+    configure,
+    diagnose,
+    installed: () => read().installed,
+  }
 }
 
-// 一轮可能触发多次 Stop；只把首次送达的摘要交给界面。限制集合大小，退出应用后清空。
+// 无论本地客户端传入什么，都只接受已知事件、摘要和短目录名。
+function decode(event) {
+  const { kind, key, session, project = '' } = event
+  const digest = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+  if (!['start', 'progress', 'request', 'stop', 'interrupt', 'end'].includes(kind)) return
+  if (kind !== 'end' && !digest(key)) return
+  if (kind !== 'stop' && !digest(session)) return
+  if (typeof project !== 'string' || project.includes('/')) return
+  return {
+    kind,
+    key: kind === 'end' ? undefined : key,
+    session: kind === 'stop' ? undefined : session,
+    project: project.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, '').slice(0, 64),
+  }
+}
+
 export function codexReceiver(setup, receive) {
   const seen = new Set()
   const server = createServer((client) => {
@@ -115,24 +161,17 @@ export function codexReceiver(setup, receive) {
       try {
         const event = JSON.parse(text)
         if (event.kind === 'test') receive({ test: true, project: '' })
-        else if (
-          event.kind === 'stop' &&
-          typeof event.key === 'string' &&
-          /^[a-f0-9]{64}$/.test(event.key) &&
-          typeof event.project === 'string' &&
-          !event.project.includes('/')
-        ) {
-          if (!seen.has(event.key)) {
-            seen.add(event.key)
-            if (seen.size > 512) seen.delete(seen.values().next().value)
-            receive({
-              test: false,
-              project: event.project
-                .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, '')
-                .slice(0, 64),
-            })
+        else if (event.kind !== 'probe') {
+          const message = decode(event)
+          if (!message) return client.destroy()
+          if (message.kind !== 'stop' || !seen.has(message.key)) {
+            if (message.kind === 'stop') {
+              seen.add(message.key)
+              if (seen.size > 512) seen.delete(seen.values().next().value)
+            }
+            receive(message)
           }
-        } else if (event.kind !== 'probe') return client.destroy()
+        }
         client.end('ok')
       } catch {
         client.destroy()

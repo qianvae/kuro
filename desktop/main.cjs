@@ -36,6 +36,7 @@ else
 async function start() {
   const { initial, update, snapshot, playDuration, petName } = await import('./state.mjs')
   const { projectRoot, inspectProject, projectMonitor } = await import('./developer.mjs')
+  const { codexTasks } = await import('./codex-tasks.mjs')
   const { codexSetup, codexReceiver } = await import('./codex.mjs')
   const { loginItem } = await import('./login.mjs')
   const { morningAction, weatherService } = await import('./briefing.mjs')
@@ -219,19 +220,35 @@ async function start() {
   // Codex 的连接状态、最近一次 Stop 时间和气泡均不进入 companion.json。
   const setup = codexSetup(dir)
   let codexTip, codexTimer, lastStop, codexListening
-  const bridge = codexReceiver(setup, ({ test, project }) => {
+  const work = codexTasks()
+  let jobs = []
+  const bridge = codexReceiver(setup, (event) => {
     if (quitting || !state.developer || !setup.installed()) return
     const now = Date.now()
-    if (!test) lastStop = now
-    if (!state.quiet) {
+    const result = event.test ? event : work.accept(event, now)
+    if (event.kind === 'stop' && result) lastStop = now
+    updateWork(result, now)
+  })
+  // 状态变化时才广播。主进程只传开始和结束时刻，每秒递增的计时器留在可见的开发页。
+  function updateWork(result, now) {
+    if (!result) return
+    jobs = work.list()
+    if (
+      codexTip?.approval &&
+      !jobs.some((job) => job.id === codexTip.id && job.status === 'waiting')
+    ) {
       clearTimeout(codexTimer)
-      codexTip = { test, project, at: now }
+      codexTip = undefined
+    }
+    // 多个项目同时活动时，等待确认的气泡优先。其他项目完成后仍能在小窝查看。
+    if (result !== true && !state.quiet && (!codexTip?.approval || result.approval)) {
+      clearTimeout(codexTimer)
+      codexTip = { ...result, at: now }
       codexTimer = setTimeout(clearCodex, 30000)
-      // 桌宠隐藏时用系统横幅代替气泡，不在通知中心留下目录名。声音统一由小窝播放。
-      if (!test && !state.visible && Notification.isSupported()) {
+      if (!result.test && !state.visible && Notification.isSupported()) {
         const n = new Notification({
           title: petName + '提醒你',
-          body: 'Codex 有新回复啦',
+          body: result.approval ? '请检查 Codex 授权请求' : 'Codex 有新回复啦',
           silent: true,
         })
         n.on('click', () => void openCodex())
@@ -239,7 +256,7 @@ async function start() {
       }
     }
     broadcast()
-  })
+  }
   function clearCodex() {
     clearTimeout(codexTimer)
     codexTip = undefined
@@ -276,6 +293,8 @@ async function start() {
     }
   }
   function stopCodex() {
+    work.clear()
+    jobs = []
     lastStop = undefined
     if (codexListening) bridge.close()
     codexListening = undefined
@@ -288,6 +307,8 @@ async function start() {
     mail,
     loginStatus,
     codexTip,
+    codexJobs: sender === panel.webContents ? jobs : undefined,
+    codexWork: jobs[0]?.status === 'replied' ? undefined : jobs[0]?.status,
     lastStop: sender === panel.webContents ? lastStop : undefined,
     projects: sender === panel.webContents ? state.projects : undefined,
   })
@@ -412,7 +433,8 @@ async function start() {
       clearCodex()
       return 'ok'
     }
-    if (op === 'open' && codexTip) return openCodex()
+    if (op === 'open' && (codexTip || (event.sender === panel.webContents && jobs.length)))
+      return openCodex()
     if (event.sender !== panel.webContents || !state.developer) return 'off'
     try {
       if (op === 'remove') {
@@ -575,6 +597,7 @@ async function start() {
     )
       commit({ type: 'tick' })
     // 先处理到期任务，再判断晨报。这样两个提醒恰好同时到达时，晨报能看见刚入队的任务。
+    if (jobs.length) updateWork(work.tick(now), now)
     const morning = morningAction(state, now)
     if (morning) commit({ type: morning })
   }

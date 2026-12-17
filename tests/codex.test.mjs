@@ -60,7 +60,9 @@ test('安装和解除只改大壮的 Stop，保留自定义命令和其他事件
   await send(event)
   await send(event.replace('Stop', 'Interrupt'))
   await send('bad json')
-  assert.deepEqual(events[1], { test: false, project: '小窝' })
+  assert.equal(events[1].kind, 'stop')
+  assert.equal(events[1].project, '小窝')
+  assert.match(events[1].key, /^[a-f0-9]{64}$/)
   assert.equal(events.length, 2)
   setup.configure(false)
   assert.deepEqual(JSON.parse(readFileSync(setup.config)), existing)
@@ -87,4 +89,105 @@ test('大壮不在线时，Stop 仍然安静退出', async () => {
     )
     child.stdin.end(JSON.stringify({ hook_event_name: 'Stop', session_id: 'a', turn_id: 'b' }))
   }).then((out) => assert.equal(out, ''))
+})
+
+import { codexTasks } from '../desktop/codex-tasks.mjs'
+
+test('并行轮次独立计时，快速通过不打扰，等待状态随进度恢复，乱序事件不复活任务', () => {
+  const work = codexTasks()
+  const one = { key: 'a', project: '同名', session: 's1' }
+  const two = { key: 'b', project: '同名', session: 's2' }
+  const send = (item, kind, now) => work.accept({ ...item, kind }, now)
+  send(one, 'start', 100)
+  send(two, 'start', 300)
+  send(one, 'request', 400)
+  send(one, 'progress', 500)
+  assert.equal(work.tick(4500), false)
+  send(two, 'request', 5000)
+  assert.equal(work.tick(8999), false)
+  assert.equal(work.tick(9000).approval, true)
+  assert.equal(work.tick(9500), false)
+  assert.deepEqual(
+    work.list().map((r) => r.status),
+    ['waiting', 'running'],
+  )
+  assert.equal(send(one, 'stop', 10100).duration, 10000)
+  assert.equal(send(one, 'start', 10500), false)
+  assert.equal(send(one, 'stop', 11000), false)
+  send(two, 'progress', 12000)
+  assert.equal(work.list()[0].status, 'running')
+  send(two, 'interrupt', 12300)
+  assert.equal(send(two, 'stop', 12700), false)
+  assert.equal(work.list().length, 1)
+  work.tick(2000000)
+  assert.deepEqual(work.list(), [])
+})
+test('会话结束只清理自己的活动任务，丢失开始时刻不虚构耗时', () => {
+  const work = codexTasks()
+  work.accept({ kind: 'start', key: '1', session: 's' }, 0)
+  work.accept({ kind: 'start', key: '2', session: 's2' }, 0)
+  work.accept({ kind: 'end', session: 's' }, 5)
+  assert.equal(work.list().length, 1)
+  assert.equal(work.accept({ kind: 'stop', key: '3' }, 10).duration, undefined)
+  work.tick(7200000)
+  assert.deepEqual(work.list(), [])
+})
+
+test('从旧版升级保留 Stop，五个事件不泄露原始输入，解除后保留无关命令', async (t) => {
+  const setup = fixture()
+  const events = []
+  const receiver = codexReceiver(setup, (event) => events.push(event))
+  await receiver.start()
+  t.after(() => receiver.close())
+  setup.configure(true)
+  const config = JSON.parse(readFileSync(setup.config))
+  const old = {
+    hooks: {
+      Stop: config.hooks.Stop,
+      PostToolUse: [{ hooks: [{ type: 'command', command: 'true' }] }],
+    },
+  }
+  writeFileSync(setup.config, JSON.stringify(old))
+  assert.equal(await setup.diagnose(), 'basic')
+  setup.configure(true)
+  const { hooks } = JSON.parse(readFileSync(setup.config))
+  assert.deepEqual(hooks.Stop, old.hooks.Stop)
+  for (const name of [
+    'UserPromptSubmit',
+    'PermissionRequest',
+    'PostToolUse',
+    'Interrupt',
+    'SessionEnd',
+    'Stop',
+  ]) {
+    await new Promise((resolve, reject) => {
+      const child = execFile(
+        '/bin/sh',
+        ['-c', hooks[name].at(-1).hooks[0].command],
+        (err, out, stderr) => (err ? reject(err) : resolve(out + stderr)),
+      )
+      child.stdin.end(
+        JSON.stringify({
+          hook_event_name: name,
+          session_id: 'secret-session',
+          turn_id: name === 'SessionEnd' ? undefined : 'secret-turn',
+          cwd: '/secret-dir/项目',
+          prompt: 'secret',
+          tool_input: { command: 'secret' },
+          tool_response: 'secret',
+        }),
+      )
+    }).then((out) => assert.equal(out, ''))
+  }
+  assert.deepEqual(
+    events.map((e) => e.kind),
+    ['start', 'request', 'progress', 'interrupt', 'end', 'stop'],
+  )
+  assert.equal(events[0].key, events[5].key)
+  assert.equal(events[0].session, events[4].session)
+  assert.doesNotMatch(JSON.stringify(events), /secret/)
+  setup.configure(false)
+  assert.deepEqual(JSON.parse(readFileSync(setup.config)).hooks, {
+    PostToolUse: old.hooks.PostToolUse,
+  })
 })

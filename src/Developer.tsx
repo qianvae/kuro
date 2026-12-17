@@ -222,7 +222,7 @@ export function Developer() {
           ? '大壮会在你提交代码时转圈庆祝。安静陪伴期间只更新项目状态。'
           : '开启后可添加本机 Git 项目，查看分支、文件改动和最近一次提交。'}
       </div>
-      {developer && <CodexLink />}
+      {developer && <CodexLink panelVisible={visible} />}
       <div className="row dev-list">
         <strong>
           我的项目 <span className="count">{projects.length}</span>

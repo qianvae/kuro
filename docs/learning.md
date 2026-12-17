@@ -209,6 +209,16 @@ node --input-type=module -e "import { touchMotion } from './src/motion.mjs'; for
 
 运行 `node --test tests/codex.test.mjs`，观察重复投递、损坏配置和离线退出。接着运行 `npm run build` 和 `node tests/codex-desktop.mjs`。[桌面测试](../tests/codex-desktop.mjs) 在临时目录里运行真实脚本，用样例事件检查气泡、声音和解除联动。它不会修改个人 Codex 配置。要验证 Codex 本身是否已信任并执行 Hook，请按 [README](../README.md) 的步骤发送一条真实消息。
 
+## 第九课　多项目怎样共用一只桌宠
+
+打开 [codex-activity.py](../desktop/codex-activity.py)。`UserPromptSubmit` 和旧版 Stop 对同一对会话及轮次编号计算相同的摘要，因此[任务表](../desktop/codex-tasks.mjs)能把开始与结束配对。目录只用于展示。另一个会话摘要用于处理没有轮次编号的 `SessionEnd`。会话结束只清掉该会话还在执行的任务，刚收到的最终回复可以保留。
+
+1. 在 `accept` 里看 `PermissionRequest` 对应的 `request`。它先记下四秒后的检查时刻。`PostToolUse` 会取消等待。两个事件没有共同的工具调用编号，因此判断只精确到轮次。即使弹出提示也不会代替用户作决定。
+2. [主进程](../desktop/main.cjs) 每秒调用 `tick` 检查到期时间。列表按待确认、执行中、已回复排序。只有小窝能拿到任务列表，桌宠只需要优先级最高的活动状态和当前气泡。退出后不恢复。
+3. [WorkList](../src/Codex.tsx) 只在可见且有任务计时时每秒更新本地时钟。已回复任务用结束时刻减去开始时刻，切换页面不会重置计时。
+
+运行 `node --test tests/codex.test.mjs`。先读同名并行轮次测试，用不同的毫秒数模拟立即放行和超时等待，再看升级测试如何保留原来的 Stop。
+
 ## 其他模块在哪里
 
 | 想弄明白的问题 | 阅读入口 |

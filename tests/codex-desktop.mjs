@@ -19,17 +19,19 @@ const app = await electron.launch({
   env: { ...process.env, CODEX_HOME: homeDir },
   timeout: 18000,
 })
-const send = (turn) =>
+const send = (turn, name = 'Stop', project = 'Kuro Demo') =>
   new Promise((resolve, reject) => {
-    const child = execFile('/usr/bin/python3', ['-I', '-S', setup.script], (err, stdout) =>
-      err ? reject(err) : resolve(stdout),
+    const child = execFile(
+      '/usr/bin/python3',
+      ['-I', '-S', name === 'Stop' ? setup.script : setup.activity],
+      (err, stdout) => (err ? reject(err) : resolve(stdout)),
     )
     child.stdin.end(
       JSON.stringify({
-        hook_event_name: 'Stop',
+        hook_event_name: name,
         session_id: 'not-forwarded',
         turn_id: turn,
-        cwd: '/private/Kuro Demo',
+        cwd: '/private/' + project,
         last_assistant_message: 'secret-content',
       }),
     )
@@ -60,6 +62,11 @@ try {
   await click(pet, '知道了')
   await home.waitForTimeout(1600)
   assert.equal(await app.evaluate(() => globalThis.audioCount), 1)
+  await send('one', 'UserPromptSubmit')
+  await home.getByText('正在执行').waitFor()
+  await home.waitForTimeout(1400)
+  await pet.screenshot({ path: join(dir, 'typing.png'), omitBackground: true })
+  assert.equal(await app.evaluate(() => globalThis.audioCount), 1)
   await send('one')
   await pet.getByText('Codex 有新回复啦').waitFor()
   await pet.getByText('Kuro Demo').waitFor()
@@ -70,11 +77,25 @@ try {
   await click(pet, '知道了')
   await send('one')
   assert.equal(await pet.evaluate(() => window.kuro.read().codexTip), undefined)
+  await send('three', 'UserPromptSubmit', 'Maple')
+  await send('four', 'UserPromptSubmit', 'Meadow')
+  await send('four', 'PermissionRequest', 'Meadow')
+  await pet.getByText('请检查 Codex 授权请求').waitFor({ timeout: 8500 })
+  await home.getByText('等待确认').waitFor()
+  await home.waitForTimeout(1250)
+  await pet.screenshot({ path: join(dir, 'waiting.png'), omitBackground: true })
+  await home.screenshot({ path: join(dir, 'tasks.png') })
+  assert.equal(await app.evaluate(() => globalThis.audioCount), 3)
+  await send('four', 'PostToolUse')
+  await pet.getByText('请检查 Codex 授权请求').waitFor({ state: 'hidden' })
+  await send('four', 'Interrupt')
+  await send('three', 'Interrupt')
+  await home.getByText('正在执行').waitFor({ state: 'hidden' })
   await home.evaluate(() => window.kuro.action({ type: 'quiet', value: true }))
   await pet.waitForFunction(() => window.kuro.read().quiet)
   await send('two')
   assert.equal(await pet.evaluate(() => window.kuro.read().codexTip), undefined)
-  assert.equal(await app.evaluate(() => globalThis.audioCount), 2)
+  assert.equal(await app.evaluate(() => globalThis.audioCount), 3)
   const toggle = home.getByRole('switch', { name: '开发者模式' })
   await toggle.click()
   await home.getByText('Codex 联动').waitFor({ state: 'hidden' })

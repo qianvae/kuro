@@ -1,7 +1,7 @@
 {
   "name": "kuro-shiba",
   "productName": "Kuro",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "一只住在 Mac 桌面的小黑柴",
   "private": true,
   "main": "desktop/main.cjs",
