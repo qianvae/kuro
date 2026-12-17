@@ -153,9 +153,12 @@ function addEye(head: T.Group, s: number) {
     const d = Math.hypot(x + s * 0.079, y * 0.887 - 0.072)
     const tint = color('#110c0d').lerp(
       color('#75442a'),
-      smooth(d, 0.53, 0.77) * (1 - smooth(d, 0.72, 0.9)) * (1 - smooth(y, -0.6, 0.3)),
+      smooth(d, 0.49, 0.71) * (1 - smooth(d, 0.68, 0.84)) * (1 - smooth(y, -0.6, 0.3)),
     )
     tint.lerp(color('#584740'), 0.4 * smooth(Math.abs(x), 0.74, 0.93))
+    // 虹膜稍向鼻梁偏，外眼角多露一点暖白。上下眼睑和眼球侧面保留阴影，避免形成整圈白边。
+    const sclera = smooth(d, 0.84, 0.93) * (1 - smooth(Math.abs(y), 0.24, 0.66))
+    tint.lerp(color('#ede3d6'), sclera * smooth(z, 0.08, 0.48) * 0.82)
     tint.lerp(color('#0d090b'), smooth(Math.abs(y), 0.67, 0.94))
     tint.lerp(color('#9eabbf'), 0.11 * g(y - 0.432, 0.174) * g(x, 0.87))
     colors.push(...tint.toArray())
