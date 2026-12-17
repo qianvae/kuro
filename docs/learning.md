@@ -229,6 +229,17 @@ node --input-type=module -e "import { touchMotion } from './src/motion.mjs'; for
 
 在 Mac 上运行 `npm run build` 和 `node tests/codex-desktop.mjs`。打开输出的临时目录，对照 `typing.png`、`question.png` 和 `codex.png` 观察三种状态。测试使用本地样例事件，不会发出真实授权请求。
 
+## 第十一课　桌面端与 Hook 如何共用一次提醒
+
+在 [codex-desktop.mjs](../desktop/codex-desktop.mjs) 查找 `desktopReader`。数据库的时间戳精确到秒，任务表和 JS 时钟使用毫秒。读出时间后乘 1000，任务计时就能沿用原有逻辑。后台线程只查询两张表里的元数据，主线程不等待 SQLite 查询。
+
+1. **筛选。** 先找两小时内更新的最多 256 个本机桌面用户会话，再按会话编号查轮次。排除归档、后台审核和子代理。每秒检查 SQLite 的 `data_version`，数据未变化时最多每 30 秒重算一次过期状态。
+2. **识别变化。** 首次检查记录基线，仅恢复仍在运行的任务。后续检查覆盖最近 30 秒内结束的轮次，避免几百毫秒就结束的任务从两次检查之间漏掉。失败和中断走静默清理。读取失败会关闭只读连接，稍后重试。
+3. **去重。** 对照 [Python Stop 脚本](../desktop/codex-stop.py) 与 `identity`，两边都对相同的会话编号和轮次编号做摘要，包括 JSON 逗号后的空格。[任务表](../desktop/codex-tasks.mjs) 记住已经结束的摘要。后到的信号可以补齐来源和时间，只有首次完成能创建气泡。
+4. **显示。** [主进程](../desktop/main.cjs) 把两路信号交给 `receiveCodex`，窗口复用原来的动作和声音逻辑。[开发页](../src/Codex.tsx) 分开展示桌面端读取状态和脚本检测结果。关闭同步时终止后台线程，旧线程迟到的消息会被忽略。
+
+使用支持 `node:sqlite` 的 Node.js 22.13 或更高版本，运行 `node --test tests/codex-sync.test.mjs`。查看[最小测试数据库](../tests/codex-fixture.mjs)，它没有聊天正文表。运行 `npm run build` 和 `node tests/codex-desktop.mjs`，可用独立临时目录检查 3D 姿势、音频次数及关闭后恢复。
+
 ## 其他模块在哪里
 
 | 想弄明白的问题 | 阅读入口 |

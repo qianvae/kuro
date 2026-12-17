@@ -133,3 +133,15 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+.codex-desktop {
+  margin-top: 15px;
+  border-top: 1px solid #dbe7df;
+  padding-top: 14px;
+}
+.codex-desktop .row span {
+  margin-left: auto;
+  margin-right: 12px;
+}
+.codex-jobs small {
+  white-space: nowrap;
+}

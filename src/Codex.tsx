@@ -1,7 +1,7 @@
 /** 本地通道检测、模拟提醒、收到真实 Stop 三种状态要分开，尤其不能把自测显示成已完成信任。 */
 import { useEffect, useState } from 'react'
 import { Terminal, BellRing } from 'lucide-react'
-import { api, useKuro, type CodexJob, type CodexResult, type State } from './store'
+import { api, send, useKuro, type CodexJob, type CodexResult, type State } from './store'
 import './codex.css'
 
 // 轮次在大壮启动之前开始时，可能只收到 Stop。此时不能虚构耗时。
@@ -33,7 +33,10 @@ function WorkList({ jobs, visible }: { jobs: CodexJob[]; visible: boolean }) {
         {jobs.map((job) => (
           <li key={job.id} className={job.status}>
             <b title={job.project}>{job.project || 'Codex'}</b>
-            <small>#{job.id}</small>
+            <small>
+              #{job.id}
+              {job.desktop ? ' · 桌面' : ''}
+            </small>
             <span>
               {{ running: '正在执行', waiting: '等待确认', replied: '有新回复' }[job.status]}
             </span>
@@ -59,6 +62,44 @@ function WorkList({ jobs, visible }: { jobs: CodexJob[]; visible: boolean }) {
   )
 }
 
+// 本地脚本可达与桌面轮次可读是两个独立的检查，不能用一次自测替代真实联动。
+function DesktopLink() {
+  const { codexDesktop = true, codexDesktopStatus: status } = useKuro()
+  const label = !codexDesktop
+    ? '已关闭'
+    : status === 'ready'
+      ? '桌面端可用'
+      : status === 'missing'
+        ? '未找到本地状态'
+        : status === 'unavailable'
+          ? '暂时无法读取'
+          : '检测中'
+  return (
+    <div className="codex-desktop">
+      <div className="row">
+        <strong>同步桌面对话</strong>
+        <span className={codexDesktop && status === 'ready' ? 'ready' : ''}>{label}</span>
+        <button
+          role="switch"
+          aria-label="同步桌面对话"
+          aria-checked={codexDesktop}
+          className="switch"
+          onClick={() => send('codexDesktop', undefined, !codexDesktop)}
+        >
+          <i />
+        </button>
+      </div>
+      <p>
+        {!codexDesktop
+          ? '当前仅通过 Hook 接收提醒。'
+          : status === 'missing' || status === 'unavailable'
+            ? '请检查本机 Codex 版本和数据目录。Hook 提醒仍可独立使用。'
+            : '只在本机读取轮次状态、时间、编号和目录，不读取聊天内容。'}
+      </p>
+    </div>
+  )
+}
+
 export function CodexLink({ panelVisible }: { panelVisible: boolean }) {
   const { lastStop, codexJobs = [], quiet, sound, visible } = useKuro()
   const [status, setStatus] = useState<CodexResult>()
@@ -80,7 +121,7 @@ export function CodexLink({ panelVisible }: { panelVisible: boolean }) {
                 ? '测试已送达。'
                 : '测试已送达，桌宠已隐藏。',
         )
-      if (next === 'ready' && op === 'check') setNotice('本地收发正常。')
+      if (next === 'ready' && op === 'check') setNotice('Hook 本地收发正常。')
     } catch {
       setStatus('error')
     } finally {
@@ -115,7 +156,7 @@ export function CodexLink({ panelVisible }: { panelVisible: boolean }) {
       </div>
       <p>
         {status === 'off'
-          ? '启用用户级 Hooks，跟踪各目录的 Codex 任务。仅传事件、目录简称和匿名摘要。'
+          ? '启用用户级 Hooks 并只读同步本机 Codex 桌面对话状态，可单独关闭桌面同步。'
           : status === 'basic'
             ? '当前仅有回复提醒。升级后请在 Codex 审阅新增的 5 条 Hook。'
             : status === 'error'
@@ -146,6 +187,7 @@ export function CodexLink({ panelVisible }: { panelVisible: boolean }) {
           </button>
         )}
       </div>
+      {online && <DesktopLink />}
       {online && <WorkList jobs={codexJobs} visible={panelVisible} />}
       {notice && <p role="status">{notice}</p>}
     </section>

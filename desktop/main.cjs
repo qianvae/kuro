@@ -36,6 +36,7 @@ else
 async function start() {
   const { initial, update, snapshot, playDuration, petName } = await import('./state.mjs')
   const { projectRoot, inspectProject, projectMonitor } = await import('./developer.mjs')
+  const { desktopMonitor } = await import('./codex-desktop.mjs')
   const { codexTasks } = await import('./codex-tasks.mjs')
   const { codexSetup, codexReceiver } = await import('./codex.mjs')
   const { loginItem } = await import('./login.mjs')
@@ -222,13 +223,39 @@ async function start() {
   let codexTip, codexTimer, lastStop, codexListening
   const work = codexTasks()
   let jobs = []
-  const bridge = codexReceiver(setup, (event) => {
-    if (quitting || !state.developer || !setup.installed()) return
+  let desktopStatus
+  // 两路共用任务表、气泡和声音。只有接到完成事件才更新最近回复时间。
+  function receiveCodex(event) {
     const now = Date.now()
     const result = event.test ? event : work.accept(event, now)
     if (event.kind === 'stop' && result) lastStop = now
     updateWork(result, now)
+  }
+  const bridge = codexReceiver(setup, (event) => {
+    if (!quitting && state.developer && setup.installed()) receiveCodex(event)
   })
+  const desktop = desktopMonitor(path.dirname(setup.config), ({ status, events }) => {
+    if (quitting || !state.developer || state.codexDesktop === false || !codexListening) return
+    if (desktopStatus !== status) {
+      desktopStatus = status
+      broadcast()
+    }
+    for (const event of events) receiveCodex(event)
+  })
+  function pollDesktop() {
+    if (!codexListening || !state.developer || state.codexDesktop === false || quitting) return
+    try {
+      if (!setup.installed()) return stopCodex()
+      desktop.poll()
+    } catch {
+      // 外部配置暂时不可读时暂停查询。仍保留独立的 Hook 通道。
+      desktop.stop()
+      if (desktopStatus !== 'unavailable') {
+        desktopStatus = 'unavailable'
+        broadcast()
+      }
+    }
+  }
   // 状态变化时才广播。主进程只传开始和结束时刻，每秒递增的计时器留在可见的开发页。
   function updateWork(result, now) {
     if (!result) return
@@ -293,6 +320,8 @@ async function start() {
     }
   }
   function stopCodex() {
+    desktop.stop()
+    desktopStatus = undefined
     work.clear()
     jobs = []
     lastStop = undefined
@@ -307,6 +336,7 @@ async function start() {
     mail,
     loginStatus,
     codexTip,
+    codexDesktopStatus: sender === panel.webContents ? desktopStatus : undefined,
     codexJobs: sender === panel.webContents ? jobs : undefined,
     codexWork: jobs[0]?.status === 'replied' ? undefined : jobs[0]?.status,
     lastStop: sender === panel.webContents ? lastStop : undefined,
@@ -447,6 +477,7 @@ async function start() {
       await listenCodex()
       if (!state.developer || !codexListening) return 'off'
       if (op === 'install') setup.configure(true)
+      pollDesktop()
       return await setup.diagnose(op === 'test')
     } catch {
       return 'error'
@@ -513,6 +544,24 @@ async function start() {
   })
   ipcMain.on('action', (event, action) => {
     if (['developer', 'addProject', 'removeProject'].includes(action.type)) return
+    if (action.type === 'codexDesktop') {
+      if (
+        event.sender !== panel.webContents ||
+        !state.developer ||
+        typeof action.value !== 'boolean'
+      )
+        return
+      commit(action)
+      if (action.value) pollDesktop()
+      else {
+        desktop.stop()
+        desktopStatus = undefined
+        work.removeDesktop()
+        jobs = work.list()
+        clearCodex()
+      }
+      return
+    }
     if (action.type !== 'login') return commit(action)
     if (!login || event.sender !== panel.webContents || typeof action.value !== 'boolean') return
     loginStatus = login.set(action.value)
@@ -597,6 +646,7 @@ async function start() {
     )
       commit({ type: 'tick' })
     // 先处理到期任务，再判断晨报。这样两个提醒恰好同时到达时，晨报能看见刚入队的任务。
+    pollDesktop()
     if (jobs.length) updateWork(work.tick(now), now)
     const morning = morningAction(state, now)
     if (morning) commit({ type: morning })
@@ -637,6 +687,7 @@ async function start() {
     clearInterval(gazeTimer)
     clearInterval(projectTimer)
     clearTimeout(codexTimer)
+    desktop.stop()
     bridge.close()
     void monitor.sync([])
     tray.destroy()

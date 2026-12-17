@@ -89,6 +89,10 @@ export function update(state, action, now = Date.now()) {
       s.volume = Math.max(5, Math.min(100, Math.round(value)))
       break
     // 这些动作只能由主进程的项目入口生成。只保存开关与目录，Git 快照在每次打开时重新读取。
+    case 'codexDesktop':
+      if (!state.developer || typeof value !== 'boolean') return state
+      s.codexDesktop = value
+      break
     case 'developer':
       if (typeof value !== 'boolean' || value === state.developer) return state
       s.developer = value

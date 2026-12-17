@@ -7,7 +7,8 @@ export function codexTasks() {
   const priority = { waiting: 0, running: 1, replied: 2 }
   function list() {
     return [...tasks.values()]
-      .map(({ id, project, status, started, finished }) => ({
+      .map(({ id, project, status, started, finished, desktop }) => ({
+        desktop,
         id,
         project,
         status,
@@ -20,7 +21,7 @@ export function codexTasks() {
     ended.add(key)
     if (ended.size > 512) ended.delete(ended.values().next().value)
   }
-  function accept({ kind, session, key, project }, now) {
+  function accept({ kind, session, key, project, desktop, started, finished }, now) {
     if (kind === 'end') {
       let changed = false
       for (const [id, row] of tasks) {
@@ -32,8 +33,16 @@ export function codexTasks() {
       }
       return changed
     }
-    if (ended.has(key)) return false
     const row = tasks.get(key)
+    // Hook 和本地状态可能按任意顺序到达。迟到的状态只补充来源和时间，不触发第二次声音。
+    if (ended.has(key)) {
+      if (desktop && row && !row.desktop && kind === 'stop') {
+        row.desktop = true
+        row.started ??= started
+        return true
+      }
+      return false
+    }
     if (kind === 'interrupt') {
       finish(key)
       return tasks.delete(key)
@@ -47,15 +56,18 @@ export function codexTasks() {
       return true
     }
     const task = row ?? { id: ++serial, session, project, status: 'running' }
+    const attached = desktop && !task.desktop
+    if (desktop) task.desktop = true
     if (kind === 'start') {
-      if (task.started !== undefined) return false
-      task.started = now
+      if (task.started !== undefined) return !!attached
+      task.started = started ?? now
     } else if (kind === 'request') {
       if (task.pending !== undefined || task.status === 'waiting') return false
       task.pending = now + 4000
     } else if (kind === 'stop') {
       finish(key)
-      task.finished = now
+      task.started ??= started
+      task.finished = finished ?? now
       task.status = 'replied'
       task.pending = undefined
     } else return false
@@ -70,7 +82,8 @@ export function codexTasks() {
       return {
         id: task.id,
         project: task.project,
-        duration: task.started === undefined ? undefined : Math.max(0, now - task.started),
+        duration:
+          task.started === undefined ? undefined : Math.max(0, task.finished - task.started),
       }
     return !row || kind === 'start'
   }
@@ -94,6 +107,9 @@ export function codexTasks() {
     accept,
     tick,
     list,
+    removeDesktop() {
+      for (const [key, task] of tasks) if (task.desktop) tasks.delete(key)
+    },
     clear() {
       tasks.clear()
       ended.clear()

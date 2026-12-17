@@ -5,12 +5,16 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync, realpathSync } fr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFile } from 'node:child_process'
+import { desktopFixture } from './codex-fixture.mjs'
 import { initial } from '../desktop/state.mjs'
 import { codexSetup } from '../desktop/codex.mjs'
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kuro-codex-')))
 const homeDir = join(dir, 'config')
 const setup = codexSetup(dir, homeDir)
+const db = desktopFixture(homeDir)
+db.thread('not-forwarded', 'Desk')
+db.turn('not-forwarded', 'old', 'completed')
 const file = join(dir, 'companion.json')
 writeFileSync(file, JSON.stringify({ ...initial(), developer: true, morning: false, volume: 15 }))
 const app = await electron.launch({
@@ -54,8 +58,10 @@ try {
   await click(home, '启用联动')
   await home.getByText('本地通道可用').waitFor()
   assert.ok(setup.installed())
+  await home.getByText('桌面端可用').waitFor()
+  assert.equal(await home.locator('.codex-jobs li').count(), 0)
   await click(home, '检测连接')
-  await home.getByText('本地收发正常。').waitFor()
+  await home.getByText('Hook 本地收发正常。').waitFor()
   await click(home, '测试提醒')
   await pet.getByText('Codex 测试提醒').waitFor()
   await home.getByText('本地通道可用').waitFor()
@@ -104,13 +110,36 @@ try {
   await send('three', 'Interrupt')
   await home.getByText('正在执行').waitFor({ state: 'hidden' })
   await pet.locator('.puppy.idle').waitFor()
+  // 只改临时数据库，不通过 Hook 发送开始和结束。再补一次真实 Python Stop，检查去重。
+  db.turn('not-forwarded', 'desk')
+  await pet.locator('.puppy.typing canvas').waitFor()
+  await home.getByText('Desk', { exact: true }).waitFor()
+  await home.screenshot({ path: join(dir, 'desktop-sync.png') })
+  db.turn('not-forwarded', 'desk', 'completed')
+  await pet.getByText('Codex 有新回复啦').waitFor()
+  await pet.getByText('Desk', { exact: true }).waitFor()
+  await click(pet, '知道了')
+  await home.waitForTimeout(1600)
+  await send('desk', 'Stop', 'Desk')
+  assert.equal(await pet.evaluate(() => window.kuro.read().codexTip), undefined)
+  assert.equal(await app.evaluate(() => globalThis.audioCount), 4)
+  const sync = home.getByRole('switch', { name: '同步桌面对话' })
+  await sync.click()
+  await home.getByText('已关闭', { exact: true }).waitFor()
+  db.turn('not-forwarded', 'resume')
+  await home.waitForTimeout(1200)
+  assert.equal(await pet.evaluate(() => window.kuro.read().codexWork), undefined)
+  await sync.click()
+  await pet.locator('.puppy.typing canvas').waitFor()
+  db.turn('not-forwarded', 'resume', 'interrupted')
+  await pet.locator('.puppy.idle').waitFor()
   await home.evaluate(() => window.kuro.action({ type: 'quiet', value: true }))
   await pet.waitForFunction(() => window.kuro.read().quiet)
   await send('two', 'UserPromptSubmit')
   await pet.locator('.puppy.sleep').waitFor()
   await send('two')
   assert.equal(await pet.evaluate(() => window.kuro.read().codexTip), undefined)
-  assert.equal(await app.evaluate(() => globalThis.audioCount), 3)
+  assert.equal(await app.evaluate(() => globalThis.audioCount), 4)
   const toggle = home.getByRole('switch', { name: '开发者模式' })
   await toggle.click()
   await home.getByText('Codex 联动').waitFor({ state: 'hidden' })
@@ -124,9 +153,10 @@ try {
   assert.equal(existsSync(setup.socket), false)
   assert.doesNotMatch(
     readFileSync(file, 'utf8'),
-    /secret-content|not-forwarded|Kuro Demo|codexTip|lastStop/,
+    /secret-content|not-forwarded|Kuro Demo|Desk\b|codexTip|lastStop|codexJobs/,
   )
   console.log('Codex desktop passed', dir)
 } finally {
   await app.close()
+  db.close()
 }
