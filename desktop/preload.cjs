@@ -5,6 +5,17 @@
  */
 const { contextBridge, ipcRenderer: ipc } = require('electron')
 contextBridge.exposeInMainWorld('kuro', {
+  project: (op, value) => ipc.invoke('project', op, value),
+  onProjectChanged: (fn) => {
+    const listen = () => fn()
+    ipc.on('projectChanged', listen)
+    return () => ipc.off('projectChanged', listen)
+  },
+  onGitCommit: (fn) => {
+    const listen = () => fn()
+    ipc.on('gitCommit', listen)
+    return () => ipc.off('gitCommit', listen)
+  },
   // sendSync 会阻塞当前页面。首次渲染要立即拿到快照，后续更新用 subscribe 接收广播。
   read: () => ipc.sendSync('read'),
   subscribe: (fn) => ipc.on('state', (_, s) => fn(s)),

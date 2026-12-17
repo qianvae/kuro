@@ -33,6 +33,8 @@ export function initial() {
     tasks: [],
     moods: [],
     alerts: [],
+    developer: false,
+    projects: [],
     dailyOutfit: true,
     quiet: false,
     sound: true,
@@ -84,6 +86,20 @@ export function update(state, action, now = Date.now()) {
     case 'volume':
       if (!Number.isFinite(value)) return state
       s.volume = Math.max(5, Math.min(100, Math.round(value)))
+      break
+    // 这些动作只能由主进程的项目入口生成。只保存开关与目录，Git 快照在每次打开时重新读取。
+    case 'developer':
+      if (typeof value !== 'boolean' || value === state.developer) return state
+      s.developer = value
+      break
+    case 'addProject':
+      if (!s.developer || typeof value !== 'string' || !value || s.projects?.includes(value))
+        return state
+      s.projects = [...(s.projects ?? []), value]
+      break
+    case 'removeProject':
+      if (!s.projects?.includes(value)) return state
+      s.projects = s.projects.filter((folder) => folder !== value)
       break
     case 'dailyOutfit':
       if (typeof value !== 'boolean') return state

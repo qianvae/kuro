@@ -9,6 +9,7 @@ import {
   BookHeart,
   CalendarDays,
   Check,
+  CodeXml,
   ChevronRight,
   Coffee,
   Droplets,
@@ -46,6 +47,7 @@ import {
   type Report,
   type Reminder,
 } from './store'
+import { Developer } from './Developer'
 import { ReminderEditor } from './ReminderEditor'
 import { Briefing, MorningTip } from './Briefing'
 import {
@@ -74,6 +76,7 @@ const nav: [Page, string, LucideIcon][] = [
   ['mood', '心情', BookHeart],
   ['inbox', '收件箱', Mail],
 ]
+if (api) nav.push(['developer', '开发', CodeXml])
 const moods = ['开心', '不错', '平静', '疲惫', '难过']
 const words = [
   '今天的快乐，我也分到一半啦！',
@@ -123,7 +126,7 @@ function usePose() {
     const before = lastTasks.current
     lastTasks.current = tasks
     lastAlert.current = alertId
-    if (quiet || mode !== 'idle' || (action && action !== 'notice')) return
+    if (quiet || mode !== 'idle' || (action && action !== 'notice' && action !== 'commit')) return
     if (due) play('notice', 2200)
     else {
       const pending = new Set(before.filter((t) => !t.done).map((t) => t.id))
@@ -206,6 +209,12 @@ function Floating() {
     const timer = setTimeout(() => showTip(false), 7500)
     return () => clearTimeout(timer)
   }, [])
+  // Git 只在空闲时庆祝，不打断叼信、拖动或用户操作。订阅随可用状态更新，忙时不积压动画。
+  const canCelebrate = canDeliver && !active && pose === 'idle' && !carrying
+  useEffect(() => {
+    if (!canCelebrate) return
+    return api?.onGitCommit(() => play('commit', 1950))
+  }, [canCelebrate])
   // 鼠标释放、取消和丢失捕获都可能到这里。先清除拖动记录，重复到达的结束事件就不会再触发一次点击。
   function end(release?: { screenX: number; screenY: number }) {
     if (!drag.current) return
@@ -233,13 +242,18 @@ function Floating() {
       {preview && !alerts.length && !morningUntil && (
         <small>试送{pose === 'jobs' ? '信封' : '报纸'} · 点我收起</small>
       )}
-      {!preview && !alerts.length && !morningUntil && !unread.length && tip && (
-        <small>
-          {pose === 'idle' && !quiet
-            ? '点点耳朵、鼻尖或爪子 · 双击打开小窝'
-            : '双击打开小窝 · 右键看菜单'}
-        </small>
-      )}
+      {!preview &&
+        !alerts.length &&
+        !morningUntil &&
+        !unread.length &&
+        tip &&
+        pose !== 'commit' && (
+          <small>
+            {pose === 'idle' && !quiet
+              ? '点点耳朵、鼻尖或爪子 · 双击打开小窝'
+              : '双击打开小窝 · 右键看菜单'}
+          </small>
+        )}
       <div
         style={{ width: size, height: size }}
         onDoubleClick={(e) => {
@@ -986,6 +1000,7 @@ function Panel() {
             <Briefing now={now} home={() => go('home')} tasks={() => go('tasks')} />
           )}
           {page === 'reminders' && <Reminders />}
+          {page === 'developer' && api && <Developer />}
           {page === 'settings' && <Settings now={now} />}
           {page === 'inbox' && <Inbox report={report} />}
         </div>

@@ -13,7 +13,8 @@ export type Reminder = {
   custom?: boolean
 }
 export type Task = { id: string; title: string; due: number; done: boolean; fired: boolean }
-export type Page = 'morning' | 'home' | 'tasks' | 'reminders' | 'mood' | 'settings' | 'inbox'
+export type Page =
+  'developer' | 'morning' | 'home' | 'tasks' | 'reminders' | 'mood' | 'settings' | 'inbox'
 // 列表只需要摘要、条目数和投递时间。date 表示报告所属日期，at 是文件修改时间，补发时两者可能不同。
 export type Letter = {
   at: number
@@ -37,7 +38,19 @@ export type Forecast = {
   at: number
   stale?: boolean
 }
+export type GitStatus = {
+  branch: string
+  oid: string
+  history: { oid: string; time: number; subject: string }[]
+  upstream: string
+  ahead: number | null
+  behind: number | null
+  changed: number
+  conflicts: number
+}
 export type State = {
+  developer?: boolean
+  projects?: string[]
   morning?: boolean
   morningTime?: string
   morningUntil?: number
@@ -61,6 +74,12 @@ export type State = {
 declare global {
   interface Window {
     kuro?: {
+      project: (
+        op: 'enable' | 'add' | 'remove' | 'inspect' | 'reveal',
+        value?: string | boolean,
+      ) => Promise<{ status?: GitStatus; error?: string }>
+      onGitCommit: (fn: () => void) => () => void
+      onProjectChanged: (fn: () => void) => () => void
       read: () => State
       action: (a: Action) => void
       subscribe: (fn: (state: State) => void) => void

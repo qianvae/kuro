@@ -25,6 +25,7 @@ export type Pose =
   | 'drag'
   | 'breathe'
   | 'cheer'
+  | 'commit'
   | 'notice'
   | 'play'
 function arc(parent: T.Object3D, color: string, points: number[][], size: number) {
@@ -535,11 +536,12 @@ export function makeShiba(scene: T.Scene) {
     const run = delivering ? smooth(elapsed, 0.04, 0.25) * (1 - smooth(elapsed, 1.16, 1.65)) : 0
     const notice =
       pose === 'notice' ? smooth(elapsed, 0, 0.28) * (1 - smooth(elapsed, 1.56, 2.1)) : 0
-    const spin = pose === 'cheer' ? smooth(elapsed, 0.18, 1.32) : 0
+    const celebrate = pose === 'cheer' || pose === 'commit'
+    const spin = celebrate ? smooth(elapsed, 0.18, 1.32) : 0
     const skip = Math.sin(spin * Math.PI)
     const stride = 4 * Math.PI * elapsed
     const bound = run * Math.abs(Math.sin(stride))
-    const happy = pose === 'belly' || pose === 'pat' || pose === 'hug' || pose === 'cheer'
+    const happy = pose === 'belly' || pose === 'pat' || pose === 'hug' || celebrate
     const active = pose === 'play'
     const breathing = pose === 'breathe'
     affection += (Number(happy) - affection) * ease
@@ -818,8 +820,7 @@ export function makeShiba(scene: T.Scene) {
       pawCenter.copy(arm.position).add(wrist).add(body.position).applyQuaternion(dog.quaternion)
       contact.front.position.set(pawCenter.x + offset, -0.036 - 0.075 * settle, 0.045)
       contact.front.scale.x = 0.227 + 0.075 * settle
-      contact.front.visible =
-        trot < 0.2 && step.lift * stroll < 0.06 && lifted < 0.32 && pose !== 'cheer'
+      contact.front.visible = trot < 0.2 && step.lift * stroll < 0.06 && lifted < 0.32 && !celebrate
       pawCenter.copy(hip.position).add(body.position).applyQuaternion(dog.quaternion)
       contact.back.visible =
         rearStep < 0.2 && held < 0.15 && belly < 0.1 && itching < 0.1 && hind.lift * stroll < 0.06

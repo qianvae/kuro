@@ -187,6 +187,17 @@ node --input-type=module -e "import { touchMotion } from './src/motion.mjs'; for
 
 可以运行 `node --test tests/state.test.mjs` 看模拟时间的测试。想跟着两个窗口走一遍，先运行 `npm run build`，再运行 [桌面测试](../tests/reminders-desktop.mjs) `node tests/reminders-desktop.mjs`。它会在独立的临时档案里启动两次大壮，验证重启后仍按原定时间提醒。
 
+## 第七课　一次 Git 提交怎样让大壮转圈
+
+先看 [Developer.tsx](../src/Developer.tsx)。打开「开发者模式」并添加项目后，项目目录会存进本地设置，提交标题和分支信息只留在当前页面。两类数据的生命周期不同，因此分开传递。
+
+1. **选目录。** 小窝通过 [preload.cjs](../desktop/preload.cjs) 的 `project` 请求 [主进程](../desktop/main.cjs) 弹出目录选择器。`projectRoot` 将符号链接解析成真实路径，防止同一项目重复出现。主进程只接受小窝发起的请求，后续查询必须命中项目列表。
+2. **读状态。** 在 [developer.mjs](../desktop/developer.mjs) 找到 `inspectProject`。页面可见时每隔 15 秒读取一次 Git 状态。用 `-z` 让 Git 用空字符分隔记录，文件名里即使有换行也能正确计数。遇到重命名需要多跳过一个旧文件名。提交时间从秒换算成毫秒后再交给 JavaScript 日期对象。
+3. **识别新提交。** `projectMonitor` 通过 `git rev-parse --git-path logs/HEAD` 找到当前工作树的操作日志，每隔约 3 秒比较文件元数据。第一次只记录基线。之后发现变化，读取最后一条操作，比较提交号和操作类型。切分支也会改变 HEAD，但不属于 commit。移除项目后，即使旧查询才返回，也不能再发庆祝信号。
+4. **播放动作。** 主进程把项目刷新信号交给小窝，只在允许庆祝时向桌宠发送不带数据的 `gitCommit`。在 [Floating](../src/main.tsx) 里查找 `canCelebrate`。忙时取消订阅，空闲后重新订阅。[shiba.ts](../src/shiba.ts) 复用转圈动作，[Puppy.tsx](../src/Puppy.tsx) 负责头顶的星星。
+
+运行 `node --test tests/developer.test.mjs`，可以观察临时仓库从空分支到首次提交、切换分支、修订提交的过程。再运行 `npm run build` 和 `node tests/developer-desktop.mjs`，[桌面测试](../tests/developer-desktop.mjs) 会用临时目录替代手动选择，验证开关、提交动画、安静模式和移除操作。
+
 ## 其他模块在哪里
 
 | 想弄明白的问题 | 阅读入口 |

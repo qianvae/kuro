@@ -316,6 +316,11 @@ export function Puppy({
           ♥
         </span>
       )}
+      {pose === 'commit' && (
+        <span className="commit-stars" aria-hidden>
+          ✦<i>★</i>✦
+        </span>
+      )}
       {pose === 'sleep' && (
         <span className="zzz" aria-hidden>
           <i>Z</i>

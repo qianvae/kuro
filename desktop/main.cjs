@@ -35,6 +35,7 @@ else
 
 async function start() {
   const { initial, update, snapshot, playDuration, petName } = await import('./state.mjs')
+  const { projectRoot, inspectProject, projectMonitor } = await import('./developer.mjs')
   const { loginItem } = await import('./login.mjs')
   const { morningAction, weatherService } = await import('./briefing.mjs')
   const weather = weatherService((url, options) => net.fetch(url, options))
@@ -156,6 +157,7 @@ async function start() {
       { type: 'separator' },
       { label: '打开' + petName + '的小窝', click: () => open('home') },
       { label: '晨间简报', click: () => open('morning') },
+      { label: '开发者模式', click: () => open('developer') },
       { label: '我的任务', click: () => open('tasks') },
       { label: '收件箱', click: () => open('inbox') },
       {
@@ -214,9 +216,15 @@ async function start() {
     Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]),
   )
   // 发往窗口的快照比磁盘里的多两项。mail 来自收件箱目录，loginStatus 来自系统，启动时各自重新读取。
-  const view = () => ({ ...state, mail, loginStatus })
+  // 项目目录仅供小窝展示。桌宠只收到不含项目名、路径和提交信息的庆祝信号。
+  const view = (sender) => ({
+    ...state,
+    mail,
+    loginStatus,
+    projects: sender === panel.webContents ? state.projects : undefined,
+  })
   function broadcast() {
-    for (const win of [pet, panel]) win.webContents.send('state', view())
+    for (const win of [pet, panel]) win.webContents.send('state', view(win.webContents))
   }
   // 这里只广播报告摘要和条数，详情等用户点开再读。启动时先建立基线，后续用 ID 区分新投递和旧未读。
   function refreshInbox(startup = false) {
@@ -298,7 +306,7 @@ async function start() {
     }
   }
   ipcMain.on('read', (e) => {
-    e.returnValue = view()
+    e.returnValue = view(e.sender)
   })
   ipcMain.on('report', (e, id) => {
     try {
@@ -325,7 +333,65 @@ async function start() {
       return false
     }
   })
+  const monitor = projectMonitor((committed) => {
+    if (quitting || !state.developer) return
+    panel.webContents.send('projectChanged')
+    if (
+      committed &&
+      !drag &&
+      pet.isVisible() &&
+      !state.quiet &&
+      !state.alerts.length &&
+      !state.morningUntil &&
+      (!state.activity || state.activity.name === 'idle')
+    )
+      pet.webContents.send('gitCommit')
+  })
+  const syncProjects = () => monitor.sync(state.developer ? (state.projects ?? []) : [])
+  // 只接受由本机选择器返回的目录。后续查询、移除和定位只认已添加的路径。
+  const inspections = new Map()
+  ipcMain.handle('project', async (event, op, folder) => {
+    if (event.sender !== panel.webContents) return { error: '仅可在小窝管理项目' }
+    try {
+      if (op === 'enable' && typeof folder === 'boolean') {
+        commit({ type: 'developer', value: folder })
+        await syncProjects()
+      } else if (op === 'add' && state.developer) {
+        const choice = await dialog.showOpenDialog(panel, {
+          title: '选择受信任的 Git 项目根目录',
+          buttonLabel: '添加项目',
+          properties: ['openDirectory'],
+        })
+        if (choice.canceled) return {}
+        const root = await projectRoot(choice.filePaths[0])
+        if (state.projects?.includes(root)) return { error: '这个项目已经添加过了' }
+        commit({ type: 'addProject', value: root })
+        await syncProjects()
+      } else if (!state.projects?.includes(folder)) return { error: '项目已移除' }
+      else if (op === 'remove') {
+        commit({ type: 'removeProject', value: folder })
+        await syncProjects()
+      } else if (op === 'reveal') {
+        shell.showItemInFolder(folder)
+      } else if (op === 'inspect' && state.developer) {
+        // 同一项目的手动刷新与定时刷新共享在途请求，避免大仓库反复启动 Git。
+        if (!inspections.has(folder))
+          inspections.set(
+            folder,
+            inspectProject(folder).finally(() => inspections.delete(folder)),
+          )
+        const status = await inspections.get(folder)
+        if (state.developer && state.projects?.includes(folder)) return { status }
+      }
+      return {}
+    } catch {
+      if (op === 'add') return { error: '无法添加。请选择含 .git 的项目根目录，并确认已安装 Git。' }
+      if (op === 'inspect') return { error: '读取失败，请检查项目路径、Git 和文件访问权限。' }
+      return { error: '操作失败，请重试' }
+    }
+  })
   ipcMain.on('action', (event, action) => {
+    if (['developer', 'addProject', 'removeProject'].includes(action.type)) return
     if (action.type !== 'login') return commit(action)
     if (!login || event.sender !== panel.webContents || typeof action.value !== 'boolean') return
     loginStatus = login.set(action.value)
@@ -414,6 +480,10 @@ async function start() {
   }
   tick()
   const timer = setInterval(tick, 1000)
+  void syncProjects()
+  const projectTimer = setInterval(() => {
+    if (state.developer) void monitor.poll()
+  }, 3000)
   // 屏幕坐标和窗口边界都使用逻辑像素，无需再乘 Retina 缩放比。只向桌宠发送相对眼睛的偏移量。
   // 画布贴着窗口底部，眼睛约在画布顶部以下 36% 处，所以纵向从底边回退 64%。
   let previousCursor
@@ -442,6 +512,8 @@ async function start() {
   app.on('will-quit', () => {
     clearInterval(timer)
     clearInterval(gazeTimer)
+    clearInterval(projectTimer)
+    void monitor.sync([])
     tray.destroy()
   })
 }

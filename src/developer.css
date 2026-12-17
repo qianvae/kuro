@@ -1,0 +1,209 @@
+.developer h2 {
+  margin: 0;
+}
+.dev-description,
+.dev-foot,
+.repo-sub,
+.repo-status span,
+.dev-error {
+  font-size: 13px;
+  color: var(--sub);
+}
+.dev-description {
+  margin: 10px 0 22px;
+}
+.dev-list {
+  border-top: 1px solid var(--line);
+  padding: 18px 0 12px;
+  min-height: 67px;
+}
+.dev-list strong {
+  font-size: 16px;
+}
+.dev-list .count {
+  display: inline-block;
+  margin-left: 5px;
+}
+.repo,
+.repo-actions,
+.repo-sub,
+.repo-head,
+.repo-head span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.repo {
+  padding: 18px 0;
+  border-top: 1px solid #f4f1eb;
+  gap: 22px;
+}
+.repo-main {
+  min-width: 0;
+  flex: 1;
+}
+.repo-head {
+  font-size: 16px;
+}
+.repo-head > svg {
+  color: #d58c3d;
+}
+.repo-head strong,
+.repo-head span,
+.repo-sub span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.repo-head span {
+  max-width: 48%;
+  display: block;
+  background: #f5f3ef;
+  color: #695f53;
+  padding: 3px 8px;
+  border-radius: 8px;
+  font:
+    12px Menlo,
+    monospace;
+}
+.repo-head span svg {
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.repo-sub {
+  margin: 7px 0 0 30px;
+  gap: 6px;
+}
+.repo-sub code {
+  font:
+    12px Menlo,
+    monospace;
+}
+.repo-status {
+  display: grid;
+  gap: 6px;
+  text-align: right;
+}
+.repo-status .clean {
+  color: #38816b;
+}
+.repo-status .dirty {
+  color: #b27424;
+}
+.repo-status .conflict,
+.repo-actions .remove,
+.dev-error {
+  color: #bf4d35;
+}
+.repo-actions button:not(.add) {
+  min-width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.repo-actions button:not(.add):hover {
+  background: #f5f2ec;
+}
+.repo-actions {
+  color: #84786a;
+  gap: 7px;
+}
+.repo-actions .add {
+  color: var(--ink);
+  margin-left: 5px;
+}
+.dev-foot {
+  margin-top: auto;
+  padding-top: 22px;
+}
+.dev-portrait {
+  position: relative;
+  margin-bottom: 10px;
+}
+.dev-portrait img {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  display: block;
+}
+.dev-portrait svg {
+  position: absolute;
+  bottom: -5px;
+  right: -5px;
+  color: #ffdc89;
+  background: #43382f;
+  border: 3px solid white;
+  border-radius: 13px;
+  padding: 5px;
+  width: 38px;
+  height: 34px;
+}
+.developer .empty strong {
+  font-size: 17px;
+  color: var(--ink);
+}
+/* 庆祝只是两秒的局部动画，不占用提醒气泡，也不截获点击。 */
+.commit-stars {
+  position: absolute;
+  inset: 12% 8% auto;
+  display: flex;
+  justify-content: space-between;
+  color: #ffbf26;
+  font-size: 22px;
+  filter: drop-shadow(0 1px 1px white);
+  pointer-events: none;
+  animation: shine 1.85s ease-out both;
+}
+.commit-stars i {
+  transform: translateY(-60%);
+  font-style: normal;
+}
+@keyframes shine {
+  0% {
+    opacity: 0;
+    transform: scale(0.45) translateY(60%);
+  }
+  25%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.05) translateY(-34%);
+  }
+}
+@media (max-width: 815px) {
+  header.mac nav button {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .repo {
+    gap: 12px;
+  }
+}
+
+.repo-name {
+  min-width: 0;
+  flex-shrink: 1;
+  gap: 4px;
+}
+.repo-name svg {
+  color: var(--sub);
+}
+.repo-name[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.repo-log {
+  border-radius: 14px;
+  padding: 14px 20px;
+  background: var(--bg);
+  margin: 0 0 14px 30px;
+}
+.repo-log .repo-sub {
+  margin: 10px 0 0;
+  gap: 12px;
+}
+.repo-log time {
+  margin-left: auto;
+  flex-shrink: 0;
+}
