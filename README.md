@@ -21,6 +21,20 @@ npm start
 
 大壮出现后，双击它就能打开小窝。下次在同一目录运行 `npm start` 即可。
 
+## Codex 回复提醒 · v0.4.1
+
+Codex 结束一轮回复时，空闲的大壮会抬爪，显示工作目录简称并播放提示音。气泡保留 30 秒，点「打开 Codex」可切回应用。它不会定位到具体会话，也不代表代码已经通过测试。
+
+<img src="art/codex.png" width="320" alt="大壮提醒 Kuro Demo 目录有一条 Codex 新回复" />
+
+1. 使用支持 [Stop Hook](https://learn.chatgpt.com/docs/hooks) 的本机 Codex，确认 Mac 的 `/usr/bin/python3` 可用。双击大壮，进入「开发」，开启开发者模式，点「启用联动」。
+2. 在 Codex 的「设置 → Hooks」或终端 Codex 的 `/hooks` 中审阅大壮的 Stop 命令。核对脚本路径和内容后再信任。脚本以 `kuro-stop-` 开头，放在大壮数据目录的 `codex` 子目录里。
+3. 先点「检测连接」和「测试提醒」，再向 Codex 发送一条消息。「本地通道可用」只说明脚本能联系大壮。实际收到 Stop 后，开发页会显示「已收到 Codex 事件」和最近时间。如果旧会话无响应，请在对应客户端检查信任状态并新开一个会话。
+
+联动默认关闭。启用后会在 `~/.codex/hooks.json` 中添加用户级 Stop 命令，适用于使用该配置的所有工作目录，无需添加 Git 项目。若设置了 `CODEX_HOME`，请让大壮和 Codex 使用相同的配置目录。脚本仅向本机传递事件类型、目录简称和去重摘要，不转发回复正文，也不写入任务或收件箱。
+
+隐藏桌宠后改用系统通知，声音遵循大壮的提示音设置。安静陪伴期间只更新最近接收时间。关闭开发者模式暂停接收，点「解除联动」会移除大壮添加的 Hook。大壮退出期间的消息不会补发。
+
 ## 开发者模式 · v0.4.0
 
 在 Mac 上双击大壮进入「开发」，打开右上角的开关，点「添加项目」，选择受信任的 Git 仓库根目录。需要本机的 `/usr/bin/git` 可用。开发者模式默认关闭，只在桌面版提供。
@@ -169,6 +183,7 @@ node deliver.mjs send jobs YYYY-MM-DD /path/to/jobs.json
 - `src/touch.ts` 把耳朵、鼻尖、爪子等部位投影到画布，定义点击区域、动作时长和回应文案。
 - `src/motion.mjs` 负责单击动作的节奏、视线方向、闲时动作调度、步态、连续抚摸识别和拖动时的摆动与落地。
 - `desktop/developer.mjs` 读取本机 Git 状态并识别新提交，`src/Developer.tsx` 展示项目和最近提交。
+- `desktop/codex-stop.py` 从 Stop 事件提取提醒信息，`desktop/codex.mjs` 管理配置和本地连接，`src/Codex.tsx` 展示检测结果和气泡。
 - `src/wardrobe.ts` 管理每周搭配、布料花纹和衣服的穿脱。
 - `src/coat.ts`、`src/shiba.ts` 和 `src/Puppy.tsx` 定义程序化建模、表情、动作和渲染帧率。
 - `src/main.tsx` 和 `src/style.css` 定义小窝与透明桌宠交互。

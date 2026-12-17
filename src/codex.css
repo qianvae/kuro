@@ -1,0 +1,56 @@
+.codex-link {
+  border-radius: 17px;
+  background: #f4f8f5;
+  padding: 15px 18px;
+  margin-bottom: 20px;
+}
+.codex-link strong,
+.codex-tools {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.codex-link strong svg,
+.codex-tip svg {
+  color: #327b68;
+}
+.codex-link .row span {
+  font-size: 12px;
+  color: var(--sub);
+}
+.codex-link .row .ready {
+  color: #267562;
+}
+.codex-link p,
+.codex-tip p {
+  font-size: 13px;
+  color: #706e63;
+  margin: 5px 0 0;
+}
+.codex-tools {
+  margin-top: 13px;
+}
+.codex-tools button {
+  padding: 7px 13px;
+  font-size: 13px;
+  border-radius: 16px;
+  background: white;
+  color: #256551;
+}
+.codex-tools button:first-child:not(.unlink) {
+  background: #d4ecdf;
+}
+.codex-tools .unlink {
+  margin-left: auto;
+  background: transparent;
+  color: var(--sub);
+}
+.codex-tip p {
+  max-width: 212px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.codex-tip button:first-child {
+  background: #cdeada;
+}

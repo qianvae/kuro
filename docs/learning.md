@@ -198,6 +198,17 @@ node --input-type=module -e "import { touchMotion } from './src/motion.mjs'; for
 
 运行 `node --test tests/developer.test.mjs`，可以观察临时仓库从空分支到首次提交、切换分支、修订提交的过程。再运行 `npm run build` 和 `node tests/developer-desktop.mjs`，[桌面测试](../tests/developer-desktop.mjs) 会用临时目录替代手动选择，验证开关、提交动画、安静模式和移除操作。
 
+## 第八课　从 Codex 结束回复到大壮抬爪
+
+先打开[联动界面](../src/Codex.tsx)，找到 `CodexLink` 和 `CodexTip`。前者在小窝里负责连接设置，后者在桌宠窗口里显示一条临时提醒。两个组件通过[预加载脚本](../desktop/preload.cjs)与主进程通信，页面不能传入任意命令或脚本路径。
+
+1. **安装。** 在 [codex.mjs](../desktop/codex.mjs) 中读 `codexSetup`。主进程把打包的 Python 脚本复制到用户数据目录。文件名含内容指纹，脚本更新时命令也会变化，便于重新审阅。安装只合并自己的 Stop 条目，写入前再检查原配置。是否信任命令由 Codex 管理。
+2. **筛选。** Codex 通过标准输入把事件交给 [codex-stop.py](../desktop/codex-stop.py)。Python 用 `-I -S` 隔离模块搜索路径，避免加载当前仓库的同名模块。`message()` 只取目录最后一段，并将会话和轮次编号一起做 SHA-256 摘要。同一会话里的下一轮会得到新摘要。原始回复不会经套接字发给大壮。
+3. **接收。** 回到 `codexReceiver`。Unix 套接字放在仅当前用户可访问的目录里，无需监听网络端口。一次消息可能分多次到达，收齐换行符才解析。接收器记住最近 512 个摘要，避免同一轮重复响铃。大壮下线时脚本安静退出，不要求 Codex 重试。
+4. **展示。** 在 [main.cjs](../desktop/main.cjs) 中搜索 `lastStop`。真实事件更新时间，测试事件只试送气泡，探测只确认通道。主进程把气泡合并到窗口快照，30 秒后清除，不写入存档。[Floating](../src/main.tsx) 给任务、生活提醒和晨报让位。[newCue](../desktop/state.mjs) 比较气泡时间，只由[小窝窗口](../src/store.ts)播放一次提示音。
+
+运行 `node --test tests/codex.test.mjs`，观察重复投递、损坏配置和离线退出。接着运行 `npm run build` 和 `node tests/codex-desktop.mjs`。[桌面测试](../tests/codex-desktop.mjs) 在临时目录里运行真实脚本，用样例事件检查气泡、声音和解除联动。它不会修改个人 Codex 配置。要验证 Codex 本身是否已信任并执行 Hook，请按 [README](../README.md) 的步骤发送一条真实消息。
+
 ## 其他模块在哪里
 
 | 想弄明白的问题 | 阅读入口 |

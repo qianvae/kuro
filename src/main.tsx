@@ -47,6 +47,7 @@ import {
   type Report,
   type Reminder,
 } from './store'
+import { CodexTip } from './Codex'
 import { Developer } from './Developer'
 import { ReminderEditor } from './ReminderEditor'
 import { Briefing, MorningTip } from './Briefing'
@@ -186,14 +187,15 @@ function Alert() {
 }
 // 桌宠窗口把三件事放在一起协调，分别是气泡优先级、点击穿透和拖拽手势。3D 绘制交给 Puppy。
 function Floating() {
-  const { size, alerts, quiet, morningUntil, visible } = useKuro()
+  const { size, alerts, quiet, morningUntil, visible, codexTip } = useKuro()
   const unread = useUnread()
   const { pose, replay, play, touch, stroke, since } = usePose()
   const [tip, showTip] = useState(true)
   const [carrying, carry] = useState(false)
   const preview = pose === 'news' || pose === 'jobs'
-  // 任务和生活提醒优先，其次是晨报，最后才是来信。气泡可以先展示，叼信动作还要等狗空闲。
-  const canDeliver = visible && !preview && !quiet && !alerts.length && !morningUntil
+  // 任务和生活提醒优先，接着是晨报、Codex 回复和来信。气泡可以先展示，叼信动作还要等狗空闲。
+  const canNotify = visible && !preview && !quiet && !alerts.length && !morningUntil
+  const canDeliver = canNotify && !codexTip
   const { next, active, later } = useDelivery(canDeliver && pose === 'idle' && !carrying)
   // 按下和抬起必须指向同一封信。期间若有新报告、提醒或试送切换，取消点击，避免误读。
   const delivery = preview ? pose : active?.id
@@ -209,6 +211,10 @@ function Floating() {
     const timer = setTimeout(() => showTip(false), 7500)
     return () => clearTimeout(timer)
   }, [])
+  // 只在新事件到达时抬爪。后续让出提醒位置或结束拖动时不重播。
+  useEffect(() => {
+    if (codexTip && canNotify && !carrying && pose === 'idle') play('notice', 2200)
+  }, [codexTip?.at])
   // Git 只在空闲时庆祝，不打断叼信、拖动或用户操作。订阅随可用状态更新，忙时不积压动画。
   const canCelebrate = canDeliver && !active && pose === 'idle' && !carrying
   useEffect(() => {
@@ -238,6 +244,7 @@ function Floating() {
     >
       <Alert />
       {!alerts.length && !quiet && morningUntil && <MorningTip />}
+      {canNotify && codexTip && <CodexTip key={codexTip.at} tip={codexTip} />}
       {canDeliver && next && <MailTip next={next} later={later} count={unread.length} />}
       {preview && !alerts.length && !morningUntil && (
         <small>试送{pose === 'jobs' ? '信封' : '报纸'} · 点我收起</small>
@@ -246,6 +253,7 @@ function Floating() {
         !alerts.length &&
         !morningUntil &&
         !unread.length &&
+        !codexTip &&
         tip &&
         pose !== 'commit' && (
           <small>

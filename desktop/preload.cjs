@@ -5,6 +5,7 @@
  */
 const { contextBridge, ipcRenderer: ipc } = require('electron')
 contextBridge.exposeInMainWorld('kuro', {
+  codex: (op) => ipc.invoke('codex', op),
   project: (op, value) => ipc.invoke('project', op, value),
   onProjectChanged: (fn) => {
     const listen = () => fn()

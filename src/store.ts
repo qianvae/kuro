@@ -48,7 +48,11 @@ export type GitStatus = {
   changed: number
   conflicts: number
 }
+export type CodexCommand = 'install' | 'check' | 'remove' | 'test' | 'dismiss' | 'open'
+export type CodexResult = 'ready' | 'off' | 'error' | 'repair' | 'ok'
 export type State = {
+  codexTip?: { test: boolean; project: string; at: number }
+  lastStop?: number
   developer?: boolean
   projects?: string[]
   morning?: boolean
@@ -74,6 +78,7 @@ export type State = {
 declare global {
   interface Window {
     kuro?: {
+      codex: (op: CodexCommand) => Promise<CodexResult>
       project: (
         op: 'enable' | 'add' | 'remove' | 'inspect' | 'reveal',
         value?: string | boolean,

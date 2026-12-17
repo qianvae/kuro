@@ -36,6 +36,7 @@ else
 async function start() {
   const { initial, update, snapshot, playDuration, petName } = await import('./state.mjs')
   const { projectRoot, inspectProject, projectMonitor } = await import('./developer.mjs')
+  const { codexSetup, codexReceiver } = await import('./codex.mjs')
   const { loginItem } = await import('./login.mjs')
   const { morningAction, weatherService } = await import('./briefing.mjs')
   const weather = weatherService((url, options) => net.fetch(url, options))
@@ -215,12 +216,79 @@ async function start() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]),
   )
-  // 发往窗口的快照比磁盘里的多两项。mail 来自收件箱目录，loginStatus 来自系统，启动时各自重新读取。
+  // Codex 的连接状态、最近一次 Stop 时间和气泡均不进入 companion.json。
+  const setup = codexSetup(dir)
+  let codexTip, codexTimer, lastStop, codexListening
+  const bridge = codexReceiver(setup, ({ test, project }) => {
+    if (quitting || !state.developer || !setup.installed()) return
+    const now = Date.now()
+    if (!test) lastStop = now
+    if (!state.quiet) {
+      clearTimeout(codexTimer)
+      codexTip = { test, project, at: now }
+      codexTimer = setTimeout(clearCodex, 30000)
+      // 桌宠隐藏时用系统横幅代替气泡，不在通知中心留下目录名。声音统一由小窝播放。
+      if (!test && !state.visible && Notification.isSupported()) {
+        const n = new Notification({
+          title: petName + '提醒你',
+          body: 'Codex 有新回复啦',
+          silent: true,
+        })
+        n.on('click', () => void openCodex())
+        n.show()
+      }
+    }
+    broadcast()
+  })
+  function clearCodex() {
+    clearTimeout(codexTimer)
+    codexTip = undefined
+    if (!quitting) broadcast()
+  }
+  function openCodex() {
+    const { execFile } = require('node:child_process')
+    const current = codexTip
+    return new Promise((resolve) =>
+      execFile('/usr/bin/open', ['-b', 'com.openai.codex'], (error) => {
+        if (!error && current === codexTip) clearCodex()
+        resolve(error ? 'error' : 'ok')
+      }),
+    )
+  }
+  // 初次连接与并发的手动检测共用启动过程。失败只影响联动，其他提醒仍可使用。
+  async function listenCodex() {
+    if (!codexListening)
+      codexListening = bridge.start().catch((error) => {
+        codexListening = undefined
+        throw error
+      })
+    await codexListening
+  }
+  function startCodex() {
+    if (!state.developer) {
+      stopCodex()
+      return
+    }
+    try {
+      if (setup.installed()) void listenCodex().catch(() => console.warn('Codex 本地通道启动失败'))
+    } catch {
+      console.warn('Codex Hook 配置无法读取')
+    }
+  }
+  function stopCodex() {
+    lastStop = undefined
+    if (codexListening) bridge.close()
+    codexListening = undefined
+    clearCodex()
+  }
+  // 来自系统和收件箱的状态也只在运行时合并。
   // 项目目录仅供小窝展示。桌宠只收到不含项目名、路径和提交信息的庆祝信号。
   const view = (sender) => ({
     ...state,
     mail,
     loginStatus,
+    codexTip,
+    lastStop: sender === panel.webContents ? lastStop : undefined,
     projects: sender === panel.webContents ? state.projects : undefined,
   })
   function broadcast() {
@@ -277,6 +345,10 @@ async function start() {
       fs.renameSync(file + '.tmp', file)
     }
     state = next
+    if (state.quiet || !state.developer) {
+      clearTimeout(codexTimer)
+      codexTip = undefined
+    }
     if (state.size !== previous.size) {
       position()
       remember()
@@ -333,11 +405,37 @@ async function start() {
       return false
     }
   })
+  // 只允许小窝主动配置 Hook。桌宠仅能收起自己的气泡或打开本机 Codex 应用。
+  ipcMain.handle('codex', async (event, op) => {
+    if (event.sender !== panel.webContents && event.sender !== pet.webContents) return 'error'
+    if (op === 'dismiss') {
+      clearCodex()
+      return 'ok'
+    }
+    if (op === 'open' && codexTip) return openCodex()
+    if (event.sender !== panel.webContents || !state.developer) return 'off'
+    try {
+      if (op === 'remove') {
+        setup.configure(false)
+        stopCodex()
+        return 'off'
+      }
+      if (!['install', 'check', 'test'].includes(op)) return 'error'
+      if (op !== 'install' && !setup.installed()) return 'off'
+      await listenCodex()
+      if (!state.developer || !codexListening) return 'off'
+      if (op === 'install') setup.configure(true)
+      return await setup.diagnose(op === 'test')
+    } catch {
+      return 'error'
+    }
+  })
   const monitor = projectMonitor((committed) => {
     if (quitting || !state.developer) return
     panel.webContents.send('projectChanged')
     if (
       committed &&
+      !codexTip &&
       !drag &&
       pet.isVisible() &&
       !state.quiet &&
@@ -355,6 +453,7 @@ async function start() {
     try {
       if (op === 'enable' && typeof folder === 'boolean') {
         commit({ type: 'developer', value: folder })
+        startCodex()
         await syncProjects()
       } else if (op === 'add' && state.developer) {
         const choice = await dialog.showOpenDialog(panel, {
@@ -451,6 +550,7 @@ async function start() {
   // 两个页面加载时会同步读取第一份状态。先扫描旧报告，首次读取就能得到完整的未读列表。
   refreshInbox(true)
   await Promise.all([panel.loadFile(index), pet.loadFile(index, { hash: 'pet' })])
+  startCodex()
   if (!startedAtLogin) open()
   if (state.visible) pet.showInactive()
   app.on('activate', () => open())
@@ -513,6 +613,8 @@ async function start() {
     clearInterval(timer)
     clearInterval(gazeTimer)
     clearInterval(projectTimer)
+    clearTimeout(codexTimer)
+    bridge.close()
     void monitor.sync([])
     tray.destroy()
   })
