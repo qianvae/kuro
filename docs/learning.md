@@ -140,6 +140,7 @@ scene 场景
 | 形体与动作 | [shiba.ts](../src/shiba.ts) 的 `makeShiba` | 初始化一次骨架，后续每帧更新角度。抬爪和着地使用不同的肩高计算。 |
 | 皮毛 | [coat.ts](../src/coat.ts) 的 `coat` | 用三个回调分别描述表面、毛色、毛流。按变形后的三角形面积分配毛根。 |
 | 眼睛 | [shiba.ts](../src/shiba.ts) 的 `addEye` | `d` 表示顶点离虹膜中心的距离。`sclera` 控制眼角露出的眼白，调高距离阈值会让白边变窄。 |
+| 口鼻 | [shiba.ts](../src/shiba.ts) 的 `muzzle` | `smile` 确定上唇，`fraction` 控制上下唇的距离。叼信时 `moveJaw` 混合到闭嘴形状，同时收起舌头。鼻孔靠压低顶点的 Z 坐标形成，重算法线后转头就能看到高光移动。 |
 | 交互反馈 | [motion.mjs](../src/motion.mjs) 的 `strokes`、`suspension` | 前者记住换向次数，后者记住角度和角速度。通过闭包，让每只狗的运动历史彼此独立。 |
 | 玩球 | [ball.ts](../src/ball.ts) 的 `trajectory` | 一份轨迹同时给球、眼睛和前爪提供时序。两边窗口用同一次玩球的起始时间算进度。 |
 

@@ -40,8 +40,8 @@ function arc(parent: T.Object3D, color: string, points: number[][], size: number
 // 先把头近似为椭球，再用 relief 给眼窝减深度、给口鼻加深度。front 复用正面的曲面公式，
 // 嘴唇、胡须和叼信的支点都用它确定 Z 坐标，调整脸型时能一起跟随。
 const smile = (x: number) =>
-  -0.329 - 0.051 * g(Math.abs(x) - 0.141, 0.124) + 0.013 * smooth(Math.abs(x), 0.21, 0.36)
-const cheekWidth = (y: number) => 0.865 * (1 - 0.052 * y + 0.073 * g(y + 0.24, 0.305))
+  -0.329 - 0.051 * g(Math.abs(x) - 0.141, 0.124) + 0.036 * smooth(Math.abs(x), 0.19, 0.35)
+const cheekWidth = (y: number) => 0.865 * (1 - 0.052 * y + 0.124 * g(y + 0.26, 0.32))
 function relief(x: number, y: number) {
   const u = Math.abs(x)
   const bridge = 0.135 * g(x, 0.195) * g(y + 0.075, 0.265)
@@ -60,13 +60,16 @@ function front(x: number, y: number) {
 function facePaint(x: number, y: number, z: number) {
   const u = Math.abs(x)
   const frontMask = smooth(z, 0.03, 0.56)
-  const edge = -0.27 + 0.235 * g(u - 0.774, 0.171) + 0.26 * g(u, 0.286) - y - 0.54 * (1 - frontMask)
-  const brow = g(u - 0.331, 0.112) * g(y - 0.361 + (u - 0.343) * 0.176, 0.104) * frontMask
+  const edge = -0.252 + 0.251 * g(u - 0.75, 0.177) + 0.25 * g(u, 0.295) - y - 0.54 * (1 - frontMask)
+  // 豆豆眉在鼻梁一侧更饱满，往外逐渐变细，弧度沿眼窝展开。
+  const arch = y - 0.345 + 1.9 * (u - 0.305) ** 2
+  const brow = g(u - 0.341, 0.131) * g(arch, 0.107 - 0.039 * smooth(u, 0.3, 0.5)) * frontMask
   const eye = g(u - 0.41, 0.195) * g(y - 0.03, 0.18) * frontMask
   const temple = g(u - 0.654, 0.24) * g(y + 0.12, 0.23)
   const f = color(black).lerp(color('#47372e'), 0.25 * temple + 0.063 * g(y, 0.56))
   f.lerp(color('#a8734c'), 0.146 * smooth(edge, -0.17, 0.04))
-  f.lerp(color('#f4c88b'), smooth(brow, 0.084, 0.79))
+  f.lerp(color('#c48e5e'), smooth(brow, 0.05, 0.51))
+  f.lerp(color('#ffe0aa'), smooth(brow, 0.21, 0.88))
   f.lerp(color('#edc494'), smooth(edge, -0.04, 0.057))
   f.lerp(color(ivory), smooth(edge, 0.006, 0.108))
   f.multiplyScalar(1 - 0.84 * eye)
@@ -98,7 +101,7 @@ function skull(head: T.Group) {
       const clip =
         smooth(lipDistance, -0.055, -0.012) *
         (1 -
-          smooth(lipDistance, 0.023 + 0.092 * g(cheek, 0.179), 0.081 + 0.091 * g(cheek, 0.179))) *
+          smooth(lipDistance, 0.033 + 0.122 * g(cheek, 0.185), 0.091 + 0.126 * g(cheek, 0.185))) *
         (1 - smooth(cheek, 0.369, 0.45))
       const ruff = g(y + 0.34, 0.38) * smooth(u, 0.34, 0.82)
       const length =
@@ -118,7 +121,8 @@ function skull(head: T.Group) {
 }
 function addEar(head: T.Group, s: number) {
   const ear = group(head, s * 0.565, 0.581, -0.115)
-  ear.rotation.y = -s * 0.21
+  ear.rotation.y = -s * 0.21 + 0.045
+  ear.scale.y = 1 + 0.023 * s
   coat(ear, {
     density: 12300,
     detail: 68,
@@ -129,11 +133,12 @@ function addEar(head: T.Group, s: number) {
     },
     pigment: (x, y, z) => {
       const inner = smooth(z, 0.47, 0.98)
-      const earColor = color('#271e21').lerp(color('#f6b5a1'), 0.66 * inner)
-      earColor.lerp(color('#ffe4bc'), 0.48 * g(z - 0.65, 0.124) * g(y + 0.17, 0.735))
+      const earColor = color('#201a1b').lerp(color('#e7a58f'), 0.54 * inner)
+      earColor.lerp(color('#ffe4c4'), 0.75 * g(z - 0.694, 0.146) * g(y - 0.12, 0.68))
       return earColor.multiplyScalar(0.29 + 0.68 * smooth(y, -0.2, 0.59))
     },
-    comb: (x, y, z) => point(-x * 0.044, 0.04 + 0.032 * g(y, 0.4), 0.015 * z),
+    comb: (x, y, z) =>
+      point(-x * (0.04 + 0.066 * smooth(z, 0.48, 0.72)), 0.044 + 0.052 * g(y, 0.4), 0.025 * z),
   })
   return ear
 }
@@ -162,11 +167,24 @@ function addEye(head: T.Group, s: number) {
     tint.lerp(color('#0d090b'), smooth(Math.abs(y), 0.67, 0.94))
     tint.lerp(color('#9eabbf'), 0.11 * g(y - 0.432, 0.174) * g(x, 0.87))
     colors.push(...tint.toArray())
-    pos.setXYZ(i, 0.175 * x, 0.158 * y * (1 - 0.25 * x * x), 0.099 * z)
+    pos.setXYZ(i, 0.174 * x, 0.145 * y * (1 - 0.39 * x * x), 0.099 * z)
   }
   geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   geo.computeVertexNormals()
   eye.add(new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true })))
+  // 上眼线跟随眼球一起眨动。两端朝眼窝收拢，留下外眼角原有的一线暖白。
+  arc(
+    eye,
+    '#100d0e',
+    [
+      [-0.166, 0.031, 0.012],
+      [-0.093, 0.108, 0.022],
+      [0, 0.143, 0.024],
+      [0.093, 0.108, 0.022],
+      [0.166, 0.031, 0.012],
+    ],
+    0.009,
+  )
   const light = oval(eye, '#fffcf3', -0.049, 0.048, 0.092, 0.029, 0.03, 0.011)
   light.material.emissive.set('#f7efff')
   oval(eye, '#fcead6', 0.056, -0.052, 0.089, 0.01, 0.01, 0.006)
@@ -191,12 +209,13 @@ function muzzle(head: T.Group) {
   const resting = positions.clone()
   const open = positions.clone()
   for (let i = 0; i < positions.count; i++) {
-    const x = positions.getX(i) * 0.708
+    const x = positions.getX(i) * 0.75
     const t = 0.5 - positions.getY(i)
-    const fraction = t * (1 - (x / 0.355) ** 4)
-    const y = smile(x) - (0.019 + 0.092 * g(x, 0.145)) * fraction
+    // 越靠近嘴角，上下唇越接近，开合时共用同一对端点。
+    const fraction = t * Math.sqrt(Math.max(0, 1 - (x / 0.375) ** 4))
+    const y = smile(x) - (0.033 + 0.128 * g(x, 0.18)) * fraction
     positions.setXYZ(i, x, y, front(x, y) + 0.015)
-    const gape = smile(x) - (0.028 + 0.235 * g(x, 0.18)) * fraction
+    const gape = smile(x) - (0.035 + 0.235 * g(x, 0.18)) * fraction
     open.setXYZ(i, x, gape, front(x, gape) + 0.026 + 0.14 * fraction * g(x, 0.18))
     const shut = smile(x) - 0.018 * fraction
     resting.setXYZ(i, x, shut, front(x, shut) + 0.015)
@@ -207,35 +226,64 @@ function muzzle(head: T.Group) {
   mouth.material.side = T.DoubleSide
   const tongue = oval(
     head,
-    '#ec777b',
+    '#ffffff',
     0,
     -0.439,
     front(0, -0.401) + 0.021,
-    0.094,
-    0.103,
+    0.112,
+    0.119,
     0.038,
     0.22,
   )
-  tongue.rotation.x = 0.59
+  // 舌根藏在嘴唇后方，舌尖放宽。中线只刻在正面，打哈欠转动时不会在背面鼓起。
   const groove = tongue.geometry.attributes.position
+  const pink = []
   for (let i = 0; i < groove.count; i++) {
-    groove.setZ(
-      i,
-      groove.getZ(i) - 0.009 * g(groove.getX(i), 0.011) * smooth(groove.getY(i), -0.074, 0.016),
-    )
+    const x = groove.getX(i),
+      y = groove.getY(i),
+      z = groove.getZ(i)
+    const crease = g(x, 0.012) * smooth(y, -0.102, -0.021) * smooth(z, 0, 0.026)
+    groove.setXYZ(i, x * (1 - 1.62 * y), y, z - 0.009 * crease)
+    const shade = color('#ff949a').lerp(color('#943b4a'), smooth(y, -0.073, 0.082))
+    pink.push(...shade.multiplyScalar(1 - 0.39 * crease).toArray())
   }
+  tongue.geometry.setAttribute('color', new T.Float32BufferAttribute(pink, 3))
+  tongue.material.vertexColors = true
   tongue.geometry.computeVertexNormals()
-  const nose = oval(head, '#181415', 0, -0.192, front(0, -0.19) + 0.044, 0.158, 0.107, 0.093, 0.48)
+  // 鼻孔和鼻中沟直接压进鼻头曲面。细小的起伏改变法线，高光随转头移动。
+  const nose = shape(
+    head,
+    new T.SphereGeometry(1, 88, 58),
+    '#ffffff',
+    0,
+    -0.192,
+    front(0, -0.19) + 0.044,
+    0.54,
+  )
   const p = nose.geometry.attributes.position
+  const leather = []
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i),
-      y = p.getY(i)
-    const nostril = g(Math.abs(x) - 0.078, 0.032) * g(y + 0.004, 0.024)
-    p.setXYZ(i, x * (1 + 2.63 * y), y - 0.009 * g(x, 0.045), p.getZ(i) - 0.032 * nostril)
+      y = p.getY(i),
+      z = p.getZ(i)
+    const u = Math.abs(x)
+    const facing = smooth(z, 0, 0.53)
+    const nostril = g(u - 0.49, 0.215) * g(y + 0.052 + 0.38 * (u - 0.49), 0.21) * facing
+    const seam = g(x, 0.052) * (1 - smooth(y, -0.68, 0.11)) * facing
+    const grain = Math.sin(71 * x + 5 * Math.cos(18 * y)) * Math.sin(67 * y + 4 * Math.sin(19 * x))
+    p.setXYZ(
+      i,
+      0.165 * x * (1 + 0.24 * y),
+      0.109 * y - 0.01 * g(x, 0.31),
+      0.098 * z - 0.042 * nostril - 0.005 * seam + 0.00075 * grain,
+    )
+    const shade = color('#211d1e').lerp(color('#050405'), smooth(nostril, 0.16, 0.55))
+    leather.push(...shade.multiplyScalar(1 - 0.51 * seam + 0.09 * grain).toArray())
   }
+  nose.geometry.setAttribute('color', new T.Float32BufferAttribute(leather, 3))
+  nose.material.vertexColors = true
   nose.geometry.computeVertexNormals()
   for (const s of sides) {
-    oval(nose, '#080608', s * 0.078, -0.015, 0.062, 0.029, 0.019, 0.009)
     for (let i = 0; i < 3; i++) {
       const x = 0.194 + 0.05 * i,
         y = -0.26 - 0.035 * i
@@ -264,11 +312,11 @@ function muzzle(head: T.Group) {
   seam.scale.x = 0.82
   function moveJaw(retracted: number, t: number, yawn: number) {
     mouth.morphTargetInfluences![1] = yawn * (1 - retracted)
-    tongue.rotation.x = 0.59 + 0.43 * yawn
+    tongue.rotation.x = 0.28 + 0.68 * yawn
     mouth.morphTargetInfluences![0] = retracted
     tongue.scale.y = (0.91 + 0.054 * Math.sin(t * 7)) * (1 - retracted)
     tongue.visible = retracted < 0.96
-    tongue.position.y = -0.439 + 0.051 * retracted - 0.158 * yawn
+    tongue.position.y = -0.457 + 0.069 * retracted - 0.14 * yawn
     tongue.position.z = front(0, -0.401) + 0.021 - 0.1 * retracted - 0.17 * yawn
   }
   return { moveJaw, nose }
