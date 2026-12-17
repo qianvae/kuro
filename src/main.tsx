@@ -187,7 +187,7 @@ function Alert() {
 }
 // 桌宠窗口把三件事放在一起协调，分别是气泡优先级、点击穿透和拖拽手势。3D 绘制交给 Puppy。
 function Floating() {
-  const { size, alerts, quiet, morningUntil, visible, codexTip } = useKuro()
+  const { size, alerts, quiet, morningUntil, visible, codexTip, codexWork } = useKuro()
   const unread = useUnread()
   const { pose, replay, play, touch, stroke, since } = usePose()
   const [tip, showTip] = useState(true)
@@ -195,7 +195,7 @@ function Floating() {
   const preview = pose === 'news' || pose === 'jobs'
   // 任务和生活提醒优先，接着是晨报、Codex 回复和来信。气泡可以先展示，叼信动作还要等狗空闲。
   const canNotify = visible && !preview && !quiet && !alerts.length && !morningUntil
-  const canDeliver = canNotify && !codexTip
+  const canDeliver = canNotify && !codexTip && codexWork !== 'waiting'
   const { next, active, later } = useDelivery(canDeliver && pose === 'idle' && !carrying)
   // 按下和抬起必须指向同一封信。期间若有新报告、提醒或试送切换，取消点击，避免误读。
   const delivery = preview ? pose : active?.id
@@ -213,7 +213,8 @@ function Floating() {
   }, [])
   // 只在新事件到达时抬爪。后续让出提醒位置或结束拖动时不重播。
   useEffect(() => {
-    if (codexTip && canNotify && !carrying && pose === 'idle') play('notice', 2200)
+    if (codexTip && !codexTip.approval && canNotify && !carrying && pose === 'idle')
+      play(codexTip.test ? 'notice' : 'reply', 2200)
   }, [codexTip?.at])
   // Git 只在空闲时庆祝，不打断叼信、拖动或用户操作。订阅随可用状态更新，忙时不积压动画。
   const canCelebrate = canDeliver && !active && pose === 'idle' && !carrying
@@ -254,6 +255,7 @@ function Floating() {
         !morningUntil &&
         !unread.length &&
         !codexTip &&
+        !codexWork &&
         tip &&
         pose !== 'commit' && (
           <small>

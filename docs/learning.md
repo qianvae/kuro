@@ -219,6 +219,16 @@ node --input-type=module -e "import { touchMotion } from './src/motion.mjs'; for
 
 运行 `node --test tests/codex.test.mjs`。先读同名并行轮次测试，用不同的毫秒数模拟立即放行和超时等待，再看升级测试如何保留原来的 Stop。
 
+## 第十课　键盘、眼镜和问号牌怎样跟上大壮
+
+先在 [Puppy.tsx](../src/Puppy.tsx) 查找 `codexWork`。只在闲置、允许提醒时把姿势切到 `typing` 或 `question`。用户拖动时上层传入 `drag`，松手后从最新任务状态重新判断。回复动作由 [Floating](../src/main.tsx) 触发一次，计时刷新不会重复触发。
+
+- **模型挂在哪里**　[coding.ts](../src/coding.ts) 把眼镜挂在头上，电脑放在狗的局部坐标里，屏幕绕键盘边缘的铰链转动。40 个按键使用 `InstancedMesh` 共用一次绘制。场景关闭时 [disposeMeshes](../src/mesh.ts) 一并释放实例缓冲。
+- **怎样交替落爪**　[shiba.ts](../src/shiba.ts) 中的两只前爪共用一个 `stroke` 节拍，左右符号相反。肩关节前旋时，脚掌向相反方向补偿，落下时接近键面。打字和举牌的权重由帧间隔推进，改变帧率不会改变动作时长。
+- **怎样举稳问号牌**　从右前爪腕部的位置，加上肩关节和躯干的平移，得到手柄在狗坐标系中的位置。手柄只跟随爪子移动，牌面仍然朝向用户。[touch.ts](../src/touch.ts) 同步投影牌子和电脑，在道具收起时停用对应点击区域。
+
+在 Mac 上运行 `npm run build` 和 `node tests/codex-desktop.mjs`。打开输出的临时目录，对照 `typing.png`、`question.png` 和 `codex.png` 观察三种状态。测试使用本地样例事件，不会发出真实授权请求。
+
 ## 其他模块在哪里
 
 | 想弄明白的问题 | 阅读入口 |

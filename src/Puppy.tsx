@@ -109,7 +109,20 @@ export function Puppy({
   } | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [unsupported, setUnsupported] = useState(false)
-  const { quiet, mail = [], readMail = [], dailyOutfit } = useKuro()
+  const {
+    quiet,
+    mail = [],
+    readMail = [],
+    dailyOutfit,
+    codexWork,
+    alerts,
+    morningUntil,
+  } = useKuro()
+  // 工作状态只接管闲置姿势。抱抱、拖动、睡觉等动作结束后，自动恢复当前任务对应的道具。
+  if (pose === 'idle' && !quiet && !alerts.length && !morningUntil) {
+    if (codexWork === 'waiting') pose = 'question'
+    else if (codexWork === 'running') pose = 'typing'
+  }
   const autoDress = useRef(dailyOutfit)
   autoDress.current = dailyOutfit
   const unread = useRef(false)
@@ -230,14 +243,18 @@ export function Puppy({
         draw,
         document.hidden
           ? 500
-          : (start > 0 && now - start < 1600) ||
-              idle ||
-              active ||
-              (current !== 'idle' && current !== 'sleep')
-            ? 33
-            : current === 'sleep'
-              ? 120
-              : 72,
+          : current === 'question'
+            ? 66
+            : current === 'typing'
+              ? 46
+              : (start > 0 && now - start < 1600) ||
+                  idle ||
+                  active ||
+                  (current !== 'idle' && current !== 'sleep')
+                ? 33
+                : current === 'sleep'
+                  ? 120
+                  : 72,
       )
     }
     if (floating) {
@@ -289,7 +306,8 @@ export function Puppy({
         // 同一按钮内拖动后松开也会产生 click。只要中途越过阈值，即使移回原点也要取消这次点击。
         if (pressed.current && movedBeyondTap(pressed.current, e)) pressed.current = null
         const { x, part } = pickPart(e.currentTarget, e)
-        const available = !quiet && !e.buttons && (pose === 'idle' || pose === 'pat')
+        const available =
+          !quiet && !e.buttons && ['idle', 'typing', 'question', 'pat'].includes(pose)
         const response = stroke.current(e.timeStamp, x, available && isHead(part))
         if (response) onStroke(response)
       }}

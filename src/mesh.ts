@@ -40,6 +40,7 @@ export function oval(
 // 换装时旧部件会提前离开场景，不能等到窗口关闭才释放它们的 GPU 资源。
 export function disposeMeshes(root: T.Object3D) {
   root.traverse((obj) => {
+    if (obj instanceof T.InstancedMesh) obj.dispose()
     if (obj instanceof T.Mesh) {
       obj.geometry.dispose()
       obj.material.map?.dispose()

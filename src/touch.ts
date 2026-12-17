@@ -29,10 +29,11 @@ type Rig = {
   nose: Object3D
   chest: Object3D
   paws: { foot: Object3D; back: Object3D; arm: Object3D; hip: Object3D }[]
+  kit: { base: Object3D; handle: Object3D }
   tail: Object3D
 }
 
-export function touchMap({ head, ears, nose, chest, paws, tail }: Rig) {
+export function touchMap({ head, ears, nose, chest, paws, tail, kit }: Rig) {
   // 半径用画布宽高的比例表示，最小尺寸的桌宠也能点中鼻尖。重叠时先选小部件，再选脸和躯干。
   function zone(reaction: Reaction, node: Object3D, rx: number, ry: number, x = 0, y = 0, z = 0) {
     const local = new Vector3(x, y, z)
@@ -46,6 +47,9 @@ export function touchMap({ head, ears, nose, chest, paws, tail }: Rig) {
     zone('ear-left', ears[0], 0.078, 0.099, 0, 0.236),
     zone('ear-right', ears[1], 0.078, 0.099, 0, 0.236),
     hat,
+    // 道具也可起手拖动。沿用握爪交互，收起后立即恢复点击穿透。
+    zone('paw-right', kit.handle, 0.107, 0.11, 0, 0.781, 0.12),
+    zone('paw-left', kit.base, 0.148, 0.092, 0, 0.418, 0.61),
     zone('pat', head, 0.273, 0.217),
     ...paws.flatMap(({ foot, back, arm }, i) => {
       const paw = i === 0 ? 'paw-left' : 'paw-right'
@@ -67,7 +71,11 @@ export function touchMap({ head, ears, nose, chest, paws, tail }: Rig) {
       // 指针的 x 以画布中心为零，y 从画布顶部向下增加，和相机的 Y 轴方向相反。
       for (const part of zones) {
         const { center, local, node } = part
-        if (part === hat && !wearingHat) {
+        if (
+          (part === hat && !wearingHat) ||
+          !node.visible ||
+          ((node === kit.handle || node === kit.base) && node.scale.x < 0.8)
+        ) {
           center.set(Infinity, Infinity, 0)
           continue
         }
