@@ -19,15 +19,22 @@ type Fur = {
   comb: (x: number, y: number, z: number) => T.Vector3
   density: number
   detail?: number
+  // 仅卷尾传入弯曲量。毛根与底层皮肤共享材质，动画只更新这个数值。
+  curl?: T.Uniform<number>
 }
 
 // 皮肤和毛发使用相近的表面法线做柔和的漫反射和轮廓光，减少细毛转动时闪烁。
 // 着色器中 soft 分支会压缩白毛高光，让亮处仍看得见毛束层次。
-function material() {
+function material(curl?: T.Uniform<number>) {
   return new T.ShaderMaterial({
+    defines: curl ? { CURL: 1 } : {},
+    uniforms: curl ? { curl } : {},
     vertexColors: true,
     side: T.DoubleSide,
     vertexShader: `
+   #ifdef CURL
+     uniform float curl;
+   #endif
    varying vec3 shaded;
    void main(){
      vec3 n = normalize(normalMatrix*normal);
@@ -36,15 +43,23 @@ function material() {
      float rim = pow(1.0-clamp(abs(n.z),0.,1.),2.4)*max(.0,dot(n,normalize(vec3(.86,.56,.12))));
      vec3 diffuse = vec3(.48,.407,.345)+vec3(.31,.36,.48)*sky+vec3(.60,.52,.44)*sun;
      shaded = color*diffuse + vec3(.025,.021,.018)*sun*sun*sun + vec3(1.,.68,.32)*rim*(.084+color.r*.3);
-     // White fur scatters more sky light. Roll off the highlights so that
-     // neighbouring fibres remain distinct even on the sunlit muzzle.
+     // 在深色毛发的受光侧加暖色反光，背光面保留黑色。
+     float silk = (1. - smoothstep(.017,.088,color.r))*smoothstep(-.2,.92,n.y);
+     shaded += vec3(.022,.015,.009)*silk*(.32+.68*sun);
+     // 白毛亮部压缩后仍可分辨相邻毛束。
      float white = smoothstep(.055,.24,color.b)*smoothstep(.48,.94,color.b/max(.001,color.r));
      vec3 soft = color * (vec3(.61,.606,.596) + .28*sky + .30*sun)
        + vec3(.043,.043,.046) + vec3(.14,.13,.12)*rim;
      vec3 high = max(soft-.82,vec3(0.));
      soft = min(soft,vec3(.82)) + .18*high/(high+.18);
      shaded = mix(shaded,soft,white);
-     gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.);
+     vec3 local = position;
+     #ifdef CURL
+       // 尾根固定，越靠近卷起的上半圈越容易弯。卷回身体一侧的尾尖获得最大位移。
+       float bend = smoothstep(.12,.68,local.y) * (1.-.66*smoothstep(.39,.91,local.x));
+       local.xy += vec2(-.58,1.) * (curl*bend);
+     #endif
+     gl_Position = projectionMatrix*modelViewMatrix*vec4(local,1.);
    }`,
     fragmentShader: `
    varying vec3 shaded;
@@ -56,13 +71,16 @@ function material() {
 }
 
 // density 控制尝试生成的毛根数。后面会跳过法线明显朝后或毛长很短的采样点，所以实际毛发数量通常更少。
-export function coat(parent: T.Object3D, { surface, pigment, comb, density, detail = 48 }: Fur) {
+export function coat(
+  parent: T.Object3D,
+  { surface, pigment, comb, density, detail = 48, curl }: Fur,
+) {
   const mesh = new T.SphereGeometry(1, detail, Math.ceil(detail * 0.68))
   const pos = mesh.attributes.position
   // 保存原始球面上的三维坐标。变形后仍用同一套坐标求毛色和毛流，花纹才能和皮肤一致。
   const uvw = pos.clone()
   const tint = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
-  const mat = material()
+  const mat = material(curl)
   for (let i = 0; i < pos.count; i++) {
     const x = uvw.getX(i),
       y = uvw.getY(i),
@@ -129,18 +147,19 @@ export function coat(parent: T.Object3D, { surface, pigment, comb, density, deta
     const tuft =
       Math.sin(38 * p.y + 12 * p.x + 3 * Math.sin(p.z * 16)) * Math.cos(32 * p.x - 17 * p.z)
     const layer = rnd()
-    const outer = smooth(layer, 0.74, 1)
-    const len = dir.length() * (0.54 + 0.48 * layer + 0.23 * outer + 0.11 * tuft)
+    // 用同一批毛根分出蓬松底绒和较细的外层长毛，毛束间稍有深浅变化。
+    const outer = smooth(layer, 0.63, 1)
+    const len = dir.length() * (0.59 + 0.42 * layer + 0.31 * outer + 0.145 * tuft)
     if (len < 0.003) continue
     dir.normalize()
-    dir.addScaledVector(n, 0.51 + 0.09 * tuft - 0.76 * dir.dot(n))
-    dir.x += 0.17 * tuft
+    dir.addScaledVector(n, 0.62 + 0.12 * tuft - 0.76 * dir.dot(n))
+    dir.x += 0.23 * tuft
     dir.y += 0.1 * Math.sin(27 * p.x + 22 * p.z - 9 * p.y)
     dir.add(a.set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(0.35)).normalize()
     width.crossVectors(dir, n)
     width.z *= 0.45
-    width.normalize().multiplyScalar((0.003 + 0.0045 * rnd()) * (1 - 0.32 * outer))
-    const col = pigment(q.x, q.y, q.z).multiplyScalar(0.64 + 0.54 * rnd() + 0.072 * tuft)
+    width.normalize().multiplyScalar((0.0039 + 0.0045 * rnd()) * (1 - 0.42 * outer))
+    const col = pigment(q.x, q.y, q.z).multiplyScalar(0.62 + 0.52 * rnd() + 0.11 * tuft)
     n.lerp(dir, 0.16 * rnd()).normalize()
     // 毛根两侧各一个顶点，毛尖一个顶点。每个顶点有三维坐标，所以每写一根毛，offset 增加 9。
     a.copy(p).sub(width).toArray(verts, offset)
@@ -151,7 +170,7 @@ export function coat(parent: T.Object3D, { surface, pigment, comb, density, deta
     for (let j = 0; j < 9; j += 3) n.toArray(normals, offset + j)
     col.toArray(rgb, offset)
     col.toArray(rgb, offset + 3)
-    col.multiplyScalar(1.36 + 0.08 * outer).toArray(rgb, offset + 6)
+    col.multiplyScalar(1.43 + 0.16 * outer).toArray(rgb, offset + 6)
     offset += 9
   }
   for (const [name, array] of Object.entries({ position: verts, normal: normals, color: rgb })) {

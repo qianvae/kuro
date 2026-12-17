@@ -106,12 +106,12 @@ function skull(head: T.Group) {
       const ruff = g(y + 0.34, 0.38) * smooth(u, 0.34, 0.82)
       const length =
         (1 - 0.985 * clip) *
-        (0.066 + 0.099 * ruff + 0.014 * g(y + 0.66, 0.15)) *
+        (0.066 + 0.119 * ruff + 0.032 * g(y + 0.66, 0.15)) *
         (1 - 0.734 * g(y + 0.39, 0.21) * g(x, 0.41)) *
         (1 - 0.84 * g(u - 0.4, 0.19) * g(y - 0.024, 0.15))
       return point(
-        (1.2 + 0.31 * ruff) * x,
-        0.84 * Math.tanh((y - 0.08) * 4) - 0.14,
+        (1.2 + 0.12 * ruff) * x,
+        0.84 * Math.tanh((y - 0.08) * 4) - 0.14 - 0.29 * ruff,
         -0.42 + 0.18 * z,
       )
         .normalize()
@@ -327,35 +327,45 @@ function addTail(body: T.Group) {
   const path = new T.CatmullRomCurve3([
     point(0, 0, 0),
     point(0.486, 0.085, 0.013),
-    point(0.78, 0.38, 0.035),
-    point(0.71, 0.706, 0.027),
-    point(0.49, 0.791, 0.017),
-    point(0.29, 0.659, 0.09),
-    point(0.336, 0.481, 0.164),
-    point(0.455, 0.455, 0.191),
+    point(0.773, 0.385, 0.035),
+    point(0.74, 0.754, 0.027),
+    point(0.486, 0.868, 0.046),
+    point(0.27, 0.694, 0.19),
+    point(0.36, 0.48, 0.301),
+    point(0.576, 0.551, 0.341),
   ])
+  const curl = new T.Uniform(0)
   coat(tail, {
+    curl,
     density: 16900,
     detail: 76,
     surface: (x, y, z) => {
       const t = (y + 1) / 2,
         c = path.getPoint(t),
         d = path.getTangent(t)
-      const size = (0.209 - 0.053 * y) * Math.min(2.35, 1 / Math.sqrt(1.001 - y * y))
+      const size =
+        (0.235 - 0.05 * y - 0.065 * smooth(y, 0.65, 1)) *
+        Math.min(2.35, 1 / Math.sqrt(1.001 - y * y))
       return c.add(point(x * d.y, -x * d.x, z).multiplyScalar(size))
     },
-    pigment: (x, y) =>
-      color(black)
-        .lerp(color('#dcb989'), smooth(-x + 0.81 * y, 0.369, 0.938))
-        .multiplyScalar(
-          (0.47 + 0.54 * smooth(y, -0.86, -0.12)) * (1 - 0.49 * smooth(y, 0.51, 0.96)),
-        ),
-    comb: (_, y) => path.getTangent((y + 1) / 2).multiplyScalar(0.145),
+    pigment: (x, y, z) => {
+      // y 沿尾根走向尾尖，-x 指向弯曲内侧。把浅色毛从内侧绕到卷尾正面。
+      const edge = -x + 0.44 * y + 0.64 * z
+      const tip = smooth(y, 0.69, 0.97)
+      return color(black)
+        .lerp(color(ginger), smooth(edge, 0.43, 1.14))
+        .lerp(color('#ffe0b2'), smooth(edge, 1.05, 1.46))
+        .lerp(color('#492e22'), 0.8 * tip)
+        .multiplyScalar(0.43 + 0.32 * smooth(y, -0.86, -0.12))
+    },
+    comb: (_, y) => path.getTangent((y + 1) / 2).multiplyScalar(0.157 - 0.09 * smooth(y, 0.72, 1)),
   })
-  return tail
+  return { tail, curl }
 }
 function addPaw(parent: T.Group, s: number, back: boolean) {
   const foot = group(parent, 0, 0, 0)
+  // 只增大脚掌横截面，保持腕关节和脚底高度，落地与握手仍用原来的支点。
+  foot.scale.set(back ? 1.075 : 1.119, 1, 1.07)
   foot.rotation.y = s * (back ? 0.55 : 0.126)
   coat(foot, {
     density: 2300,
@@ -377,15 +387,15 @@ function addPaw(parent: T.Group, s: number, back: boolean) {
     coat(toe, {
       density: 450,
       detail: 20,
-      surface: (x, y, z) => point(x * 0.081, y * 0.102, z * 0.13),
+      surface: (x, y, z) => point(x * 0.085, y * 0.106, z * 0.136),
       pigment: (_, y, z) => color(ivory).multiplyScalar(0.63 + 0.31 * y + 0.113 * z),
       comb: (_, y) => point(0, -0.019, 0.026).multiplyScalar(0.5 + 0.5 * smooth(y, -0.85, -0.4)),
     })
   }
   if (!back) {
-    oval(foot, '#483130', 0, -0.103, -0.026, 0.104, 0.023, 0.081)
+    oval(foot, '#533335', 0, -0.103, -0.026, 0.114, 0.026, 0.089)
     for (const i of [-1, 0, 1]) {
-      oval(foot, '#674442', i * 0.098, -0.103, 0.149 - Math.abs(i) * 0.04, 0.04, 0.017, 0.05)
+      oval(foot, '#795050', i * 0.102, -0.103, 0.149 - Math.abs(i) * 0.04, 0.046, 0.021, 0.057)
     }
   }
   return foot
@@ -394,12 +404,12 @@ function addLeg(body: T.Group, s: number) {
   const hip = group(body, s * 0.533, -0.374, -0.217)
   coat(hip, {
     density: 5700,
-    surface: (x, y, z) => point(0.291 * x + 0.04 * s * y, 0.393 * y, 0.418 * z + 0.072 * y),
+    surface: (x, y, z) => point(0.317 * x + 0.04 * s * y, 0.417 * y, 0.418 * z + 0.072 * y),
     pigment: (_, y, z) =>
       color(black)
         .lerp(color(ginger), smooth(-y + 0.19 * z, 0.37, 0.88))
         .multiplyScalar(0.76 + 0.21 * y),
-    comb: (x, _, z) => point(0.035 * x, -0.07, 0.039 * z),
+    comb: (x, _, z) => point(0.051 * x, -0.096, 0.052 * z),
   })
   const back = addPaw(hip, s, true)
   back.position.set(s * 0.076, -0.374, 0.284)
@@ -408,7 +418,7 @@ function addLeg(body: T.Group, s: number) {
     density: 7800,
     detail: 60,
     surface: (x, y, z) => {
-      const width = 0.206 * (1 + 0.213 * y) * (1 + 0.606 * g(y + 0.79, 0.289))
+      const width = 0.206 * (1 + 0.213 * y) * (1 + 0.718 * g(y + 0.79, 0.289))
       return point(
         width * x + s * (0.029 * g(y - 0.36, 0.35) - 0.028),
         0.526 * y - 0.399,
@@ -418,7 +428,7 @@ function addLeg(body: T.Group, s: number) {
     pigment: (x, y, z) => {
       const edge = -y + 0.17 * z - 0.15 * s * x
       const c = color(black).lerp(color(ginger), smooth(edge, -0.105, 0.28))
-      c.lerp(color(ivory), smooth(edge, 0.534, 0.886))
+      c.lerp(color(ivory), smooth(edge, 0.47, 0.82))
       return c.multiplyScalar(0.64 + 0.22 * z + 0.075 * x * s - 0.45 * smooth(y, 0.15, 0.845))
     },
     comb: (x, y, z) => point(0.023 * x, -0.076, 0.026 * z + 0.019),
@@ -452,9 +462,9 @@ function torso(dog: T.Group) {
     comb: (x, y, z) => {
       const fluff = smooth(z, 0.42, 0.94) * g(y + 0.04, 0.44)
       return point(
-        0.095 * x + 0.021 * fluff * Math.sin(x * 14 + y * 6),
-        -0.096 - 0.047 * fluff,
-        (0.052 + 0.024 * fluff) * z,
+        0.121 * x + 0.039 * fluff * Math.sin(x * 14 + y * 6),
+        -0.117 - 0.075 * fluff,
+        (0.061 + 0.029 * fluff) * z,
       )
     },
   })
@@ -473,16 +483,16 @@ function torso(dog: T.Group) {
     oval(tag, emboss, s * 0.019, -0.024, 0.04, 0.012, 0.016, 0.005)
     oval(tag, emboss, s * 0.045, -0.042, 0.04, 0.01, 0.014, 0.004)
   }
-  const tail = addTail(body)
+  const { tail, curl } = addTail(body)
   const paws = sides.map((s) => addLeg(body, s))
-  return { body, chest, chestFur, collar, tag, tail, paws }
+  return { body, chest, chestFur, collar, tag, tail, curl, paws }
 }
 
 // 每个场景只调用一次。身体和头同属 dog，爪子跟随身体，眼睛、耳朵和信件跟随头。
 // 地面阴影与球留在场景下，狗抬起或转圈时，它们仍能独立运动。
 export function makeShiba(scene: T.Scene) {
   const dog = group(scene)
-  const { body, chest, chestFur, collar, tag, tail, paws } = torso(dog)
+  const { body, chest, chestFur, collar, tag, tail, curl, paws } = torso(dog)
   const head = group(dog, 0, 2.051, 0.109)
   skull(head)
   const ears = sides.map((s) => addEar(head, s))
@@ -492,12 +502,19 @@ export function makeShiba(scene: T.Scene) {
   const dress = wardrobe(head, chest, paws, collar, chestFur)
   const touches = touchMap({ head, ears, nose, chest, paws, tail, kit })
   const shadow = new T.Mesh(
-    new T.PlaneGeometry(3, 0.68),
+    new T.PlaneGeometry(3.24, 0.73),
     new T.ShaderMaterial({
       vertexShader:
         'varying vec2 v; void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader:
-        'varying vec2 v; void main(){float d=distance(v,vec2(.5)); gl_FragColor=vec4(.16,.09,.04,.58*pow(max(0.,1.-4.*d*d),2.2));}',
+      // 外圈模拟散射的环境阴影，中心留下较窄的接触阴影。两者在平面边缘都降到零。
+      fragmentShader: `
+        varying vec2 v;
+        void main(){
+          vec2 p = v * 2. - 1.;
+          float falloff = max(0.,1.-dot(p,p));
+          float alpha = .24*pow(falloff,2.) + .26*pow(falloff,6.);
+          gl_FragColor=vec4(.14,.095,.071,alpha);
+        }`,
       transparent: true,
       depthWrite: false,
     }),
@@ -688,7 +705,8 @@ export function makeShiba(scene: T.Scene) {
       -0.127 - 0.205 * settle,
     )
     chest.rotation.x = 1.265 * settle + 0.098 * pounce + 0.92 * bow + 0.35 * sniff
-    chest.scale.set(1 + 0.097 * settle, 1 + 0.025 * inhale + 0.099 * settle, 1 - 0.107 * settle)
+    // 衣服和项圈都挂在 chest 下，横向一起加宽，避免身体穿过衣片。
+    chest.scale.set(1.072 + 0.081 * settle, 1 + 0.025 * inhale + 0.099 * settle, 1 - 0.107 * settle)
     head.rotation.order = 'YXZ'
     head.rotation.y =
       yaw +
@@ -766,19 +784,18 @@ export function makeShiba(scene: T.Scene) {
     tail.position.y += 0.47 * bow
     // 向画面右侧迈步时把尾巴转到身后，避免超出正交相机的取景范围。
     tail.rotation.y = 1.93 * Math.max(0, offset) + 2.45 * Math.max(0, sway)
+    const amplitude =
+      (0.116 +
+        0.295 * touch.wag +
+        0.16 * notice +
+        0.125 * mail +
+        0.134 * affection +
+        0.135 * chase) *
+      (1 - sleep)
     tail.rotation.z =
-      0.011 +
-      0.16 * touch.wag +
-      Math.sin(wag) *
-        (0.116 +
-          0.295 * touch.wag +
-          0.16 * notice +
-          0.125 * mail +
-          0.134 * affection +
-          0.135 * chase) *
-        (1 - sleep) -
-      0.232 * settle -
-      0.24 * held
+      0.011 + 0.16 * touch.wag + Math.sin(wag) * amplitude - 0.232 * settle - 0.24 * held
+    // 卷尾慢半拍赶上尾根。相位差让它在换向时弯曲，入睡后振幅和弯曲量一起归零。
+    curl.value = 0.32 * amplitude * (Math.sin(wag - 0.84) - Math.sin(wag))
     tail.rotation.x = 0.163 * Math.sin(wag * 0.61) * (1 - sleep) - 0.165 * settle
     shadow.position.x = 0.035 + 0.26 * type + 0.058 * settle + offset
     shadow.scale.x = dog.scale.x + 0.211 * settle + 0.4 * belly
@@ -830,7 +847,7 @@ export function makeShiba(scene: T.Scene) {
       const pedal = Math.sin(t * 6 + i * Math.PI) * belly
       hip.rotation.x = 0.14 * dangle - 0.58 * belly + 0.38 * pedal - 2.02 * itching - 0.21 * kick
       hip.position.set(
-        s * (0.533 + 0.046 * settle + 0.25 * itching + 0.055 * held) + hind.x * stroll - offset,
+        s * (0.559 + 0.046 * settle + 0.25 * itching + 0.055 * held) + hind.x * stroll - offset,
         0.452 -
           body.position.y +
           0.11 * rearStep +
@@ -900,7 +917,7 @@ export function makeShiba(scene: T.Scene) {
       const contact = contacts[i]
       pawCenter.copy(arm.position).add(wrist).add(body.position).applyQuaternion(dog.quaternion)
       contact.front.position.set(pawCenter.x + offset, -0.036 - 0.075 * settle, 0.045)
-      contact.front.scale.x = 0.227 + 0.075 * settle
+      contact.front.scale.x = 0.248 + 0.075 * settle
       contact.front.visible = trot < 0.2 && step.lift * stroll < 0.06 && lifted < 0.32 && !celebrate
       pawCenter.copy(hip.position).add(body.position).applyQuaternion(dog.quaternion)
       contact.back.visible =
