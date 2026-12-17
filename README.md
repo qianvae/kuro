@@ -6,6 +6,21 @@
 
 ![大壮的小窝](art/preview.png)
 
+## 本地运行
+
+目前只提供源码。准备一台安装了 Node.js 22.12 或更高版本和 npm 的 Mac。
+
+1. [下载最新源码 ZIP](https://github.com/qianvae/kuro/archive/refs/heads/main.zip)，解压得到 `kuro-main` 文件夹。
+2. 在访达中右键点击该文件夹，选择「服务」中的「新建位于文件夹位置的终端窗口」。也可以在终端里用 `cd` 进入包含 `package.json` 的目录。
+3. 依次运行以下命令。首次安装需要联网下载依赖和 Electron 运行时。
+
+```sh
+npm ci
+npm start
+```
+
+大壮出现后，双击它就能打开小窝。下次在同一目录运行 `npm start` 即可。
+
 ## 自定义生活提醒 · v0.3.3
 
 打开小窝的「提醒」，点右上角「添加提醒」。例如填入「放松一下肩颈」，把间隔设为 37 分钟，点「保存提醒」。新提醒会排在列表顶部，立即开始计时，显示下次提醒时间。
@@ -109,14 +124,9 @@ node deliver.mjs send jobs YYYY-MM-DD /path/to/jobs.json
 
 每类报告每天只接收一次。报告明文保存在 `~/Library/Application Support/Kuro/inbox/`，文件也用于历史去重。迁移电脑时请一起备份该目录和 `companion.json`。定时任务如使用脚本绝对路径，移动项目后需要同步修改任务中的路径。
 
-## 本地运行
+## 开发与打包
 
-需要 macOS、Node.js 22.12 或更高版本和 npm。首次安装和打包需要联网获取依赖与 Electron 运行时。
-
-```sh
-npm ci
-npm start
-```
+首次打包需要联网获取 Electron 运行时。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -140,4 +150,6 @@ npm start
 - `src/main.tsx` 和 `src/style.css` 定义小窝与透明桌宠交互。
 - `art/kuro.png` 和 `art/meadow.png` 是由内置 image_gen 生成的初版头像和草地背景。提示词在 [art/prompt.txt](art/prompt.txt)。当前模型保留了 0.1.1 的坐姿，并通过关节动画实现趴睡和拨球。`src/ball.ts` 定义了小球材质、弹跳轨迹与落点。运行时无需加载原始照片。
 
-本地项目尚未选择开源许可证。公开发布前需确定代码和美术素材的授权范围。
+## 许可证
+
+项目暂未选择开源许可证。代码、文档和素材的授权范围待定。
