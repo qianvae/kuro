@@ -157,5 +157,7 @@ export function coat(parent: T.Object3D, { surface, pigment, comb, density, deta
   for (const [name, array] of Object.entries({ position: verts, normal: normals, color: rgb })) {
     hair.setAttribute(name, new T.BufferAttribute(array.subarray(0, offset), 3))
   }
-  parent.add(new T.Mesh(hair, mat))
+  const fur = new T.Mesh(hair, mat)
+  parent.add(fur)
+  return fur
 }

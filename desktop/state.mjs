@@ -33,6 +33,7 @@ export function initial() {
     tasks: [],
     moods: [],
     alerts: [],
+    dailyOutfit: true,
     quiet: false,
     sound: true,
     volume: defaultVolume,
@@ -83,6 +84,10 @@ export function update(state, action, now = Date.now()) {
     case 'volume':
       if (!Number.isFinite(value)) return state
       s.volume = Math.max(5, Math.min(100, Math.round(value)))
+      break
+    case 'dailyOutfit':
+      if (typeof value !== 'boolean') return state
+      s.dailyOutfit = value
       break
     case 'sound':
       s.sound = !!value

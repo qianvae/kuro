@@ -28,6 +28,7 @@ import {
   Power,
   Plus,
   Settings2,
+  Shirt,
   Smile,
   Sparkles,
   Trash2,
@@ -57,6 +58,7 @@ import { Inbox, MailTip, useDelivery, useUnread } from './Inbox'
 import { chime } from './chime'
 import { defaultVolume, petName } from '../desktop/state.mjs'
 import { parseTask } from './taskText.mjs'
+import { outfitFor } from './wardrobe'
 import { Puppy, pickPart } from './Puppy'
 import { movedBeyondTap, reactions, type Reaction } from './touch'
 import { type Pose } from './shiba'
@@ -660,8 +662,9 @@ function Reminders() {
   )
 }
 // 普通偏好由共享状态管理。开机自启的读写要经过系统 API，界面显示的是主进程读回的 loginStatus。
-function Settings() {
+function Settings({ now }: { now: Date }) {
   const s = useKuro()
+  const outfit = outfitFor(now, s.dailyOutfit)
   const volume = s.volume ?? defaultVolume
   return (
     <section className="card">
@@ -711,6 +714,16 @@ function Settings() {
           />
         </div>
       )}
+      <div className="item setting">
+        <Shirt />
+        <strong>每日换装</strong>
+        <span>{outfit ? '今天穿' + outfit.name + '，零点自动换装' : '保留大壮的红项圈造型'}</span>
+        <Toggle
+          on={!!outfit}
+          toggle={() => send('dailyOutfit', undefined, !outfit)}
+          label="每日换装"
+        />
+      </div>
       <div className="item setting">
         <Moon />
         <strong>安静陪伴</strong>
@@ -973,7 +986,7 @@ function Panel() {
             <Briefing now={now} home={() => go('home')} tasks={() => go('tasks')} />
           )}
           {page === 'reminders' && <Reminders />}
-          {page === 'settings' && <Settings />}
+          {page === 'settings' && <Settings now={now} />}
           {page === 'inbox' && <Inbox report={report} />}
         </div>
       </main>

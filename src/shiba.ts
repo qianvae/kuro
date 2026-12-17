@@ -3,6 +3,8 @@
  * 局部坐标里 X 向右、Y 向上、Z 朝向正面，长度用场景单位，旋转用弧度。左右部件用 s = -1 或 1 镜像生成。
  * makeShiba 返回的 animate 函数每帧调整已有节点，表情、关节、道具和阴影共享这一帧的动作进度。
  */
+import { group, oval, shape } from './mesh'
+import { wardrobe } from './wardrobe'
 import { post } from './post'
 import { makeBall } from './ball'
 import * as T from 'three'
@@ -25,41 +27,6 @@ export type Pose =
   | 'cheer'
   | 'notice'
   | 'play'
-// 子节点使用父节点的局部坐标。把组放到肩关节再把前腿挂到组下，旋转组就能让整条腿绕肩摆动。
-function group(parent: T.Object3D, x = 0, y = 0, z = 0) {
-  const g = new T.Group()
-  parent.add(g)
-  g.position.set(x, y, z)
-  return g
-}
-function shape(
-  parent: T.Object3D,
-  geo: T.BufferGeometry,
-  color: string,
-  x: number,
-  y: number,
-  z: number,
-  shine = 0,
-) {
-  const material = new T.MeshStandardMaterial({ color, roughness: 1 - shine, metalness: 0 })
-  const obj = new T.Mesh(geo, material)
-  parent.add(obj)
-  obj.position.set(x, y, z)
-  return obj
-}
-function oval(
-  parent: T.Object3D,
-  color: string,
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  h: number,
-  d: number,
-  shine = 0,
-) {
-  return shape(parent, new T.SphereGeometry(1, 40, 28).scale(w, h, d), color, x, y, z, shine)
-}
 function arc(parent: T.Object3D, color: string, points: number[][], size: number) {
   const path = new T.CatmullRomCurve3(points.map(([x, y, z]) => point(x, y, z)))
   return shape(parent, new T.TubeGeometry(path, 32, size, 10, false), color, 0, 0, 0)
@@ -407,7 +374,7 @@ function addLeg(body: T.Group, s: number) {
 function torso(dog: T.Group) {
   const body = group(dog, 0, 0.826, -0.127)
   const chest = group(body)
-  coat(chest, {
+  const chestFur = coat(chest, {
     density: 29000,
     detail: 80,
     surface: (x, y, z) =>
@@ -452,19 +419,20 @@ function torso(dog: T.Group) {
   }
   const tail = addTail(body)
   const paws = sides.map((s) => addLeg(body, s))
-  return { body, chest, tag, tail, paws }
+  return { body, chest, chestFur, collar, tag, tail, paws }
 }
 
 // 每个场景只调用一次。身体和头同属 dog，爪子跟随身体，眼睛、耳朵和信件跟随头。
 // 地面阴影与球留在场景下，狗抬起或转圈时，它们仍能独立运动。
 export function makeShiba(scene: T.Scene) {
   const dog = group(scene)
-  const { body, chest, tag, tail, paws } = torso(dog)
+  const { body, chest, chestFur, collar, tag, tail, paws } = torso(dog)
   const head = group(dog, 0, 2.051, 0.109)
   skull(head)
   const ears = sides.map((s) => addEar(head, s))
   const eyes = sides.map((s) => addEye(head, s))
   const { moveJaw, nose } = muzzle(head)
+  const dress = wardrobe(head, chest, paws, collar, chestFur)
   const touches = touchMap({ head, ears, nose, chest, paws, tail })
   const shadow = new T.Mesh(
     new T.PlaneGeometry(3, 0.68),
@@ -859,5 +827,5 @@ export function makeShiba(scene: T.Scene) {
       contact.back.position.y = -0.004 + 0.032 * settle
     }
   }
-  return { animate, touches }
+  return { animate, touches, dress }
 }

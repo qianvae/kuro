@@ -39,10 +39,13 @@ export function touchMap({ head, ears, nose, chest, paws, tail }: Rig) {
     const center = new Vector3()
     return { reaction, node, rx, ry, local, center }
   }
+  // 帽顶高于原来的摸头区域。仅在戴帽时启用，避免脱帽后透明窗口截住桌面点击。
+  const hat = zone('pat', head, 0.093, 0.058, -0.065, 0.86, 0.155)
   const zones = [
     zone('sneeze', nose, 0.074, 0.059),
     zone('ear-left', ears[0], 0.078, 0.099, 0, 0.236),
     zone('ear-right', ears[1], 0.078, 0.099, 0, 0.236),
+    hat,
     zone('pat', head, 0.273, 0.217),
     ...paws.flatMap(({ foot, back, arm }, i) => {
       const paw = i === 0 ? 'paw-left' : 'paw-right'
@@ -59,10 +62,15 @@ export function touchMap({ head, ears, nose, chest, paws, tail }: Rig) {
   ]
   let ready = false
   return {
-    project(camera: Camera) {
+    project(camera: Camera, wearingHat: boolean) {
       // renderer.render 已更新父子节点的世界矩阵。先从关节局部坐标变到世界，再投影到相机。
       // 指针的 x 以画布中心为零，y 从画布顶部向下增加，和相机的 Y 轴方向相反。
-      for (const { center, local, node } of zones) {
+      for (const part of zones) {
+        const { center, local, node } = part
+        if (part === hat && !wearingHat) {
+          center.set(Infinity, Infinity, 0)
+          continue
+        }
         center.copy(local).applyMatrix4(node.matrixWorld).project(camera)
         center.x /= 2
         center.y = (1 - center.y) / 2

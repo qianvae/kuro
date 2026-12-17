@@ -4,6 +4,8 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import * as T from 'three'
+import { disposeMeshes } from './mesh'
+import { outfitFor } from './wardrobe'
 import { makeShiba, type Pose } from './shiba'
 import portrait from '../art/kuro.png'
 import { gazeTarget, idleClock, strokes } from './motion.mjs'
@@ -107,7 +109,9 @@ export function Puppy({
   } | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [unsupported, setUnsupported] = useState(false)
-  const { quiet, mail = [], readMail = [] } = useKuro()
+  const { quiet, mail = [], readMail = [], dailyOutfit } = useKuro()
+  const autoDress = useRef(dailyOutfit)
+  autoDress.current = dailyOutfit
   const unread = useRef(false)
   unread.current = mail.some((letter) => !readMail.includes(letter.id))
   const peaceful = useRef(quiet)
@@ -143,7 +147,7 @@ export function Puppy({
     lamp(0xfff4e7, 2.02, -4, 6, 4)
     lamp(0xffe1aa, 3.2, 3, 4, -3)
     lamp(0xe6efff, 0.6, 4, 2, 3)
-    const { animate, touches: map } = makeShiba(scene)
+    const { animate, touches: map, dress } = makeShiba(scene)
     touches.set(el, map)
     // CSS 尺寸决定桌面占用面积，像素比决定实际渲染像素数。上限设为 2，以控制高分屏上的 GPU 开销。
     function resize() {
@@ -204,6 +208,9 @@ export function Puppy({
           current === 'play' && began.current
             ? Math.max(0, Date.now() - began.current)
             : now - start
+        // 以本地日历为准，跨夜唤醒和重新显示窗口时，第一帧就能穿对衣服。
+        const outfit = outfitFor(new Date(), autoDress.current)
+        if (dress(outfit)) el.dataset.outfit = outfit?.name ?? '红项圈'
         animate(
           now / 1000,
           current,
@@ -215,7 +222,7 @@ export function Puppy({
           unread.current,
         )
         renderer.render(scene, camera)
-        map.project(camera)
+        map.project(camera, !!outfit && ['beret', 'rain', 'pom', 'cap'].includes(outfit.hat))
         refresh.current?.()
       }
       // 交互和过渡期更频繁地绘制，静止、睡觉和隐藏时降低频率。实际帧间隔还包含绘制时间，动作进度仍按时间计算。
@@ -250,13 +257,7 @@ export function Puppy({
       observer.disconnect()
       window.removeEventListener('pointermove', track)
       // React 卸载 DOM 后，WebGL 的纹理、几何体和材质仍需显式释放。来回切换小窝页面时会多次经过这里。
-      scene.traverse((obj) => {
-        if (obj instanceof T.Mesh) {
-          obj.geometry.dispose()
-          obj.material.map?.dispose()
-          obj.material.dispose()
-        }
-      })
+      disposeMeshes(scene)
       renderer.dispose()
     }
   }, [])

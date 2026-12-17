@@ -50,6 +50,7 @@ export type State = {
   moods: { mood: number; at: number }[]
   alerts: { id: string; title: string; task: boolean }[]
   reminders: Reminder[]
+  dailyOutfit?: boolean
   quiet: boolean
   sound?: boolean
   volume?: number

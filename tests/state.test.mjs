@@ -211,3 +211,13 @@ test('拒绝无效内容、间隔和重复 ID，默认提醒不能被改名或�
   for (const type of ['deleteReminder', 'editReminder'])
     assert.equal(update(s, { ...custom, type, id: 'water' }), s)
 })
+
+test('每日换装默认开启，只保存开关，不影响任务和当前动作', () => {
+  const playing = update(task(), { type: 'activity', value: 'play' }, 1000)
+  assert.equal(playing.dailyOutfit, true)
+  const off = update(playing, { type: 'dailyOutfit', value: false })
+  assert.deepEqual(off, { ...playing, dailyOutfit: false })
+  assert.equal(snapshot(off).dailyOutfit, false)
+  assert.equal(newCue(playing, off), undefined)
+  assert.equal(update(off, { type: 'dailyOutfit', value: 'false' }), off)
+})
