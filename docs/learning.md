@@ -238,21 +238,21 @@ node --input-type=module -e "import { touchMotion } from './src/motion.mjs'; for
 
 打开 [codex-activity.py](../desktop/codex-activity.py)。`UserPromptSubmit` 和旧版 Stop 对同一对会话及轮次编号计算相同的摘要，因此[任务表](../desktop/codex-tasks.mjs)能把开始与结束配对。目录只用于展示。另一个会话摘要用于处理没有轮次编号的 `SessionEnd`。会话结束只清掉该会话还在执行的任务，刚收到的最终回复可以保留。
 
-1. 在 `accept` 里看 `PermissionRequest` 对应的 `request`。它先记下四秒后的检查时刻。`PostToolUse` 会取消等待。两个事件没有共同的工具调用编号，因此判断只精确到轮次。即使弹出提示也不会代替用户作决定。
-2. [主进程](../desktop/main.cjs) 每秒调用 `tick` 检查到期时间。列表按待确认、执行中、已回复排序。只有小窝能拿到任务列表，桌宠只需要优先级最高的活动状态和当前气泡。退出后不恢复。
+1. 在 `accept` 里看 `PermissionRequest` 对应的 `request`。这个事件只说明某项操作请求了权限。即使几秒后仍未收到 `PostToolUse`，工具也可能已获自动批准、正在运行。因此这两个事件只刷新已有轮次的活跃时间，单独收到它们不会创建任务或弹出提示。
+2. [主进程](../desktop/main.cjs) 每秒调用 `tick` 清理过期记录。执行中的任务排在已回复任务之前。只有小窝能拿到任务列表，桌宠只需要优先级最高的活动状态和当前气泡。退出后不恢复。
 3. [WorkList](../src/Codex.tsx) 只在可见且有任务计时时每秒更新本地时钟。已回复任务用结束时刻减去开始时刻，切换页面不会重置计时。
 
-运行 `node --test tests/codex.test.mjs`。先读同名并行轮次测试，用不同的毫秒数模拟立即放行和超时等待，再看升级测试如何保留原来的 Stop。
+运行 `node --test tests/codex.test.mjs`。先读同名并行轮次测试，观察第 4 秒和第 60 秒仍无进展时如何保留打字状态，再看升级测试如何保留原来的 Stop。
 
 ## 第十课　键盘、眼镜和问号牌怎样跟上大壮
 
-先在 [Puppy.tsx](../src/Puppy.tsx) 查找 `codexWork`。只在闲置、允许提醒时把姿势切到 `typing` 或 `question`。用户拖动时上层传入 `drag`，松手后从最新任务状态重新判断。回复动作由 [Floating](../src/main.tsx) 触发一次，计时刷新不会重复触发。
+先在 [Puppy.tsx](../src/Puppy.tsx) 查找 `codexWork`。只在闲置、允许提醒且有任务正在执行时把姿势切到 `typing`。用户拖动时上层传入 `drag`，松手后从最新任务状态重新判断。回复动作由 [Floating](../src/main.tsx) 触发一次，计时刷新不会重复触发。
 
 - **模型挂在哪里**　[coding.ts](../src/coding.ts) 把眼镜挂在头上，电脑放在狗的局部坐标里，屏幕绕键盘边缘的铰链转动。40 个按键使用 `InstancedMesh` 共用一次绘制。场景关闭时 [disposeMeshes](../src/mesh.ts) 一并释放实例缓冲。
 - **怎样交替落爪**　[shiba.ts](../src/shiba.ts) 中的两只前爪共用一个 `stroke` 节拍，左右符号相反。肩关节前旋时，脚掌向相反方向补偿，落下时接近键面。打字和举牌的权重由帧间隔推进，改变帧率不会改变动作时长。
-- **怎样举稳问号牌**　从右前爪腕部的位置，加上肩关节和躯干的平移，得到手柄在狗坐标系中的位置。手柄只跟随爪子移动，牌面仍然朝向用户。[touch.ts](../src/touch.ts) 同步投影牌子和电脑，在道具收起时停用对应点击区域。
+- **保留的问号牌模型**　从 v0.4.8 起，Codex 联动不再触发 `question`，仍可在模型代码里学习举牌动作。从右前爪腕部的位置，加上肩关节和躯干的平移，得到手柄在狗坐标系中的位置。手柄只跟随爪子移动，牌面仍然朝向用户。[touch.ts](../src/touch.ts) 同步投影牌子和电脑，在道具收起时停用对应点击区域。
 
-在 Mac 上运行 `npm run build` 和 `node tests/codex-desktop.mjs`。打开输出的临时目录，对照 `typing.png`、`question.png` 和 `codex.png` 观察三种状态。测试使用本地样例事件，不会发出真实授权请求。
+在 Mac 上运行 `npm run build` 和 `node tests/codex-desktop.mjs`。打开输出的临时目录，对照 `typing.png`、`tasks.png` 和 `codex.png` 观察打字、并行任务和完成提醒。测试使用本地样例事件，不会发出真实授权请求。
 
 ## 第十一课　桌面端与 Hook 如何共用一次提醒
 

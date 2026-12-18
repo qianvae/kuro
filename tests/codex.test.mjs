@@ -93,7 +93,7 @@ test('大壮不在线时，Stop 仍然安静退出', async () => {
 
 import { codexTasks } from '../desktop/codex-tasks.mjs'
 
-test('并行轮次独立计时，快速通过不打扰，等待状态随进度恢复，乱序事件不复活任务', () => {
+test('并行轮次独立计时，授权事件后长时间无进展也保持工作，完成只通知一次', () => {
   const work = codexTasks()
   const one = { key: 'a', project: '同名', session: 's1' }
   const two = { key: 'b', project: '同名', session: 's2' }
@@ -105,11 +105,11 @@ test('并行轮次独立计时，快速通过不打扰，等待状态随进度�
   assert.equal(work.tick(4500), false)
   send(two, 'request', 5000)
   assert.equal(work.tick(8999), false)
-  assert.equal(work.tick(9000).approval, true)
+  assert.equal(work.tick(9000), false)
   assert.equal(work.tick(9500), false)
   assert.deepEqual(
     work.list().map((r) => r.status),
-    ['waiting', 'running'],
+    ['running', 'running'],
   )
   assert.equal(send(one, 'stop', 10100).duration, 10000)
   assert.equal(send(one, 'start', 10500), false)
@@ -122,6 +122,26 @@ test('并行轮次独立计时，快速通过不打扰，等待状态随进度�
   work.tick(2000000)
   assert.deepEqual(work.list(), [])
 })
+test('孤立或迟到的授权事件不创建任务，桌面同步后静默思考不触发确认', () => {
+  const work = codexTasks()
+  const turn = { key: 'a', project: 'Desk', session: 's' }
+  const request = { ...turn, kind: 'request' }
+  assert.equal(work.accept(request, 0), false)
+  assert.deepEqual(work.list(), [])
+  work.accept({ ...turn, kind: 'start', desktop: true }, 1000)
+  work.accept(request, 2000)
+  work.accept(request, 3000)
+  for (const time of [6000, 7000, 60000, 3600000]) {
+    assert.equal(work.tick(time), false)
+    assert.equal(work.list()[0].status, 'running')
+  }
+  const stopped = work.accept({ ...turn, kind: 'stop' }, 3601000)
+  assert.equal(stopped.duration, 3600000)
+  assert.equal(work.accept(request, 3602000), false)
+  assert.equal(work.tick(3610000), false)
+  assert.equal(work.list()[0].status, 'replied')
+})
+
 test('会话结束只清理自己的活动任务，丢失开始时刻不虚构耗时', () => {
   const work = codexTasks()
   work.accept({ kind: 'start', key: '1', session: 's' }, 0)

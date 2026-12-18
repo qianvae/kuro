@@ -95,12 +95,6 @@
 .codex-jobs .running span {
   color: #346e9b;
 }
-.codex-jobs .waiting {
-  background: #fff3d8;
-}
-.codex-jobs .waiting span {
-  color: #95590b;
-}
 .codex-jobs li span::before {
   content: '';
   display: inline-block;

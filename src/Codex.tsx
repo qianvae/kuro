@@ -37,9 +37,7 @@ function WorkList({ jobs, visible }: { jobs: CodexJob[]; visible: boolean }) {
               #{job.id}
               {job.desktop ? ' · 桌面' : ''}
             </small>
-            <span>
-              {{ running: '正在执行', waiting: '等待确认', replied: '有新回复' }[job.status]}
-            </span>
+            <span>{{ running: '正在执行', replied: '有新回复' }[job.status]}</span>
             <time>
               {job.started === undefined ? '—' : duration((job.finished ?? now) - job.started)}
             </time>
@@ -47,13 +45,7 @@ function WorkList({ jobs, visible }: { jobs: CodexJob[]; visible: boolean }) {
         ))}
       </ul>
       <div className="row">
-        <p>
-          {error
-            ? '打开失败，请手动切回 Codex'
-            : jobs[0].status === 'waiting'
-              ? '请到 Codex 核实是否仍需授权。'
-              : '计时包含等待时间，已回复记录保留 30 分钟。'}
-        </p>
+        <p>{error ? '打开失败，请手动切回 Codex' : '每轮对话单独计时，已回复记录保留 30 分钟。'}</p>
         <button onClick={async () => setError((await api!.codex('open')) !== 'ok')}>
           打开 Codex
         </button>
@@ -200,13 +192,7 @@ export function CodexTip({ tip }: { tip: NonNullable<State['codexTip']> }) {
     <aside className="alert codex-tip">
       <strong>
         <BellRing size={16} />
-        <span>
-          {tip.test
-            ? 'Codex 测试提醒'
-            : tip.approval
-              ? '请检查 Codex 授权请求'
-              : 'Codex 有新回复啦'}
-        </span>
+        <span>{tip.test ? 'Codex 测试提醒' : 'Codex 有新回复啦'}</span>
       </strong>
       <p>
         {error ? (

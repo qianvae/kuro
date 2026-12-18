@@ -1,10 +1,9 @@
 // 一个轮次对应一个任务。窗口只拿本次启动的编号，不拿会话摘要。时间统一用毫秒。
-// PermissionRequest 发生在真正的审批之前，等 4 秒仍没看到进展，才提示用户检查 Codex。
 export function codexTasks() {
   const tasks = new Map()
   const ended = new Set()
   let serial = 0
-  const priority = { waiting: 0, running: 1, replied: 2 }
+  const priority = { running: 0, replied: 1 }
   function list() {
     return [...tasks.values()]
       .map(({ id, project, status, started, finished, desktop }) => ({
@@ -47,13 +46,11 @@ export function codexTasks() {
       finish(key)
       return tasks.delete(key)
     }
-    if (kind === 'progress') {
-      if (!row) return false
-      row.updated = now
-      row.pending = undefined
-      if (row.status !== 'waiting') return false
-      row.status = 'running'
-      return true
+    // PermissionRequest 只表示有操作请求权限。自动审批、工具运行或继续思考都可能长时间没有
+    // PostToolUse。两类事件只刷新已知轮次的活跃时间，既不创建任务，也不推断需要用户确认。
+    if (kind === 'request' || kind === 'progress') {
+      if (row) row.updated = now
+      return false
     }
     const task = row ?? { id: ++serial, session, project, status: 'running' }
     const attached = desktop && !task.desktop
@@ -61,15 +58,11 @@ export function codexTasks() {
     if (kind === 'start') {
       if (task.started !== undefined) return !!attached
       task.started = started ?? now
-    } else if (kind === 'request') {
-      if (task.pending !== undefined || task.status === 'waiting') return false
-      task.pending = now + 4000
     } else if (kind === 'stop') {
       finish(key)
       task.started ??= started
       task.finished = finished ?? now
       task.status = 'replied'
-      task.pending = undefined
     } else return false
     task.updated = now
     tasks.set(key, task)
@@ -89,19 +82,14 @@ export function codexTasks() {
   }
   function tick(now) {
     let changed = false
-    let alert
     for (const [key, task] of tasks) {
       const ttl = task.status === 'replied' ? 30 * 60000 : 2 * 3600000
       if (now - task.updated >= ttl) {
         tasks.delete(key)
         changed = true
-      } else if (task.pending !== undefined && task.pending <= now) {
-        task.pending = undefined
-        task.status = 'waiting'
-        alert = { id: task.id, project: task.project, approval: true }
       }
     }
-    return alert ?? changed
+    return changed
   }
   return {
     accept,

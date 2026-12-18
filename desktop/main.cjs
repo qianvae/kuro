@@ -260,22 +260,15 @@ async function start() {
   function updateWork(result, now) {
     if (!result) return
     jobs = work.list()
-    if (
-      codexTip?.approval &&
-      !jobs.some((job) => job.id === codexTip.id && job.status === 'waiting')
-    ) {
-      clearTimeout(codexTimer)
-      codexTip = undefined
-    }
-    // 多个项目同时活动时，等待确认的气泡优先。其他项目完成后仍能在小窝查看。
-    if (result !== true && !state.quiet && (!codexTip?.approval || result.approval)) {
+    // 普通状态变化返回 true，只刷新工作列表。只有轮次完成和手动测试才带气泡数据。
+    if (result !== true && !state.quiet) {
       clearTimeout(codexTimer)
       codexTip = { ...result, at: now }
       codexTimer = setTimeout(clearCodex, 30000)
       if (!result.test && !state.visible && Notification.isSupported()) {
         const n = new Notification({
           title: petName + '提醒你',
-          body: result.approval ? '请检查 Codex 授权请求' : 'Codex 有新回复啦',
+          body: 'Codex 有新回复啦',
           silent: true,
         })
         n.on('click', () => void openCodex())
@@ -338,7 +331,7 @@ async function start() {
     codexTip,
     codexDesktopStatus: sender === panel.webContents ? desktopStatus : undefined,
     codexJobs: sender === panel.webContents ? jobs : undefined,
-    codexWork: jobs[0]?.status === 'replied' ? undefined : jobs[0]?.status,
+    codexWork: jobs[0]?.status === 'running' ? 'running' : undefined,
     lastStop: sender === panel.webContents ? lastStop : undefined,
     projects: sender === panel.webContents ? state.projects : undefined,
   })

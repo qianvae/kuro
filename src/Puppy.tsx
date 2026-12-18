@@ -120,8 +120,7 @@ export function Puppy({
   } = useKuro()
   // 工作状态只接管闲置姿势。抱抱、拖动、睡觉等动作结束后，自动恢复当前任务对应的道具。
   if (pose === 'idle' && !quiet && !alerts.length && !morningUntil) {
-    if (codexWork === 'waiting') pose = 'question'
-    else if (codexWork === 'running') pose = 'typing'
+    if (codexWork === 'running') pose = 'typing'
   }
   const autoDress = useRef(dailyOutfit)
   autoDress.current = dailyOutfit

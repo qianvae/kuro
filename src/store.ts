@@ -54,7 +54,7 @@ export type CodexJob = {
   desktop?: boolean
   id: number
   project: string
-  status: 'running' | 'waiting' | 'replied'
+  status: 'running' | 'replied'
   started?: number
   finished?: number
 }
@@ -62,8 +62,8 @@ export type State = {
   codexDesktop?: boolean
   codexDesktopStatus?: 'ready' | 'missing' | 'unavailable'
   codexJobs?: CodexJob[]
-  codexWork?: 'running' | 'waiting'
-  codexTip?: { test?: boolean; approval?: boolean; duration?: number; project: string; at: number }
+  codexWork?: 'running'
+  codexTip?: { test?: boolean; duration?: number; project: string; at: number }
   lastStop?: number
   developer?: boolean
   projects?: string[]
