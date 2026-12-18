@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { initial, update, snapshot, playDuration, newCue } from '../desktop/state.mjs'
+import { napPhase, initial, update, snapshot, playDuration, newCue } from '../desktop/state.mjs'
 
 const tick = (s, t) => update(s, { type: 'tick' }, t)
 const task = () =>
@@ -291,4 +291,23 @@ test('拒绝空任务、非法时间、未知任务和无变化的编辑', () =>
     assert.equal(update(s, { type: 'editTask', id: 'a', value }, 1500), s)
   }
   assert.equal(update(s, { type: 'editTask', id: 'missing', value: { title: '不存在' } }, 1500), s)
+})
+
+test('旧档案默认五分钟自动睡，最后八秒犯困，关闭后不再进入睡姿', () => {
+  assert.equal(napPhase(291), undefined)
+  assert.equal(napPhase(292), 'drowsy')
+  assert.equal(napPhase(299), 'drowsy')
+  assert.equal(napPhase(300), 'sleep')
+  assert.equal(napPhase(0), undefined)
+  assert.equal(napPhase(600, 15), undefined)
+  assert.equal(napPhase(1800, 30), 'sleep')
+  assert.equal(napPhase(7200, 0), undefined)
+  const state = initial()
+  delete state.napMinutes
+  for (const value of [-1, null, 1, '5', 31])
+    assert.equal(update(state, { type: 'napMinutes', value }), state)
+  const changed = update(state, { type: 'napMinutes', value: 10 })
+  assert.equal(snapshot(changed).napMinutes, 10)
+  assert.equal(changed.activity, undefined)
+  assert.equal(newCue(state, changed), undefined)
 })

@@ -12,7 +12,7 @@ import * as T from 'three'
 import { coat, point, smooth, gauss as g, color, black, ivory, ginger } from './coat'
 
 import { touchMap, type Reaction } from './touch'
-import { steps, suspension, touchMotion, type idleClock } from './motion.mjs'
+import { gazeMotion, steps, suspension, touchMotion, type idleClock } from './motion.mjs'
 
 const sides = [-1, 1]
 // 窗口选出的主要姿势。闲时的伸懒腰等小动作独立由 habit 描述，消息道具复用收件箱的 jobs 和 news 类型。
@@ -23,6 +23,7 @@ export type Pose =
   | Reaction
   | 'hug'
   | 'sleep'
+  | 'drowsy'
   | 'drag'
   | 'breathe'
   | 'cheer'
@@ -540,14 +541,16 @@ export function makeShiba(scene: T.Scene) {
   const pawCenter = new T.Vector3()
   let retracted = 0,
     affection = 0,
-    yaw = 0,
-    pitch = 0,
-    glanceX = 0,
-    glanceY = 0,
+    drowsy = 0,
+    greeting = 0,
+    listen = 0,
+    scent = 0,
+    shake = 0,
     last = 0,
     closed = 0,
     hug = 0
   const swing = suspension()
+  const follow = gazeMotion()
   let rest = 0,
     play = 0,
     ballTime = 0,
@@ -585,7 +588,23 @@ export function makeShiba(scene: T.Scene) {
     const amount = smooth(age, 0.15, 1.35) * (1 - smooth(age, 3.05, 4.45))
     if (habit) facing = habit.direction
     bow += ((habit?.name === 'stretch' ? amount : 0) - bow) * ease
-    yawn += ((habit?.name === 'yawn' ? amount : 0) - yawn) * ease
+    // 入睡前约八秒先打一个哈欠，随后慢慢垂头、合眼。用户中途回来时姿势从当前权重平滑收回。
+    const sleepyYawn =
+      pose === 'drowsy' ? smooth(elapsed, 0, 1.1) * (1 - smooth(elapsed, 1.7, 3.1)) : 0
+    // 进入睡姿的前半秒先保持合眼，等趴下的动画接管，避免阶段切换时突然睁眼。
+    if (pose !== 'sleep' || rest > 0.5)
+      drowsy += ((pose === 'drowsy' ? smooth(elapsed, 2, 6.6) : 0) - drowsy) * ease
+    const nod = drowsy * (0.5 + 0.5 * Math.sin(t * 2.6))
+    yawn += ((habit?.name === 'yawn' ? amount : sleepyYawn) - yawn) * ease
+    listen += ((habit?.name === 'listen' ? amount : 0) - listen) * ease
+    scent += ((habit?.name === 'sniff' ? amount : 0) - scent) * ease
+    // 抖毛先从头开始，胸口和耳尖稍后跟上。用连续时钟驱动摆动，打断时只衰减幅度。
+    shake +=
+      ((habit?.name === 'shake' ? smooth(age, 0.4, 1.1) * (1 - smooth(age, 1.55, 2.6)) : 0) -
+        shake) *
+      ease
+    const shiver = shake * Math.sin(t * 19)
+    const snuffle = scent * (0.5 + 0.5 * Math.sin(t * 12))
     scratch += ((habit?.name === 'scratch' ? amount : 0) - scratch) * ease
     const rub = scratch * Math.sin(23 * t)
     if (habit?.name === 'walk') walkAge = age
@@ -632,6 +651,9 @@ export function makeShiba(scene: T.Scene) {
     const { lift: held, angle, cushion } = swing(dt, pose === 'drag', speed)
     const sway = (angle + 0.037 * held * Math.sin(t * 4.6)) * (1 - belly)
     // 共用休息进度 rest，但把前爪和下巴的过渡区间错开。先放爪再枕上去，起身时自然按反方向执行。
+    // 从趴睡回到清醒时先撑起身体，再轻快地摇尾，不额外插入会抢占提醒的动作。
+    if (rest === 1 && pose === 'idle') greeting = 1
+    greeting = pose === 'idle' ? Math.max(0, greeting - dt / 2.5) : 0
     rest = T.MathUtils.clamp(rest + (pose === 'sleep' ? dt / 1.26 : -dt / 0.81), 0, 1)
     const settle = smooth(rest, 0, 0.81)
     const pillow = smooth(rest, 0.23, 1)
@@ -644,18 +666,21 @@ export function makeShiba(scene: T.Scene) {
     const aim = T.MathUtils.clamp(ball.x, -1, 1)
     // 几种强动作会压低鼠标的影响。玩球时视线改追球，用不同的响应速度让眼睛先动、脖子再跟上。
     const attention =
-      (1 - sleep) * (1 - play) * (1 - affection) * (1 - Math.max(stroll, bow, scratch, yawn))
-    const eyeEase = 1 - Math.exp(-dt * 24)
-    glanceX += (x * attention + aim * chase - glanceX) * eyeEase
-    glanceY += (y * attention + chase * (1 - ball.air) - glanceY) * eyeEase
-    const neckEase = 1 - Math.exp(-dt * 5.8)
-    yaw += (x * 0.51 * attention + aim * 0.62 * chase - yaw) * (active ? ease : neckEase)
-    pitch +=
-      (y * 0.285 * attention + (0.325 - 0.201 * ball.air) * chase - pitch) *
-      (active ? ease : neckEase)
+      (1 - sleep) *
+      (1 - play) *
+      (1 - affection) *
+      (1 - Math.max(stroll, bow, scratch, yawn, listen, scent, shake))
+    const { glanceX, glanceY, yaw, pitch } = follow(
+      dt,
+      x * attention,
+      y * attention,
+      chase,
+      aim,
+      ball.air,
+    )
     breathPhase += dt * (2.43 - 0.89 * sleepy + 0.58 * chase)
     const inhale = breathing ? -Math.cos((elapsed * Math.PI) / 4) : Math.sin(breathPhase)
-    const curiosity = pose === 'idle' ? Math.max(0, Math.cos(t * 0.48)) ** 16 : 0
+    const curiosity = listen * facing
     const blink = Math.max(g(((t + 1.04) % 4.7) - 0.5, 0.09), g(((t + 1.07) % 8.27) - 0.5, 0.086))
     closed +=
       (Number(
@@ -704,6 +729,7 @@ export function makeShiba(scene: T.Scene) {
         0.104 * cushion,
       -0.127 - 0.205 * settle,
     )
+    chest.rotation.z = 0.067 * shake * Math.sin(t * 19 - 0.84)
     chest.rotation.x = 1.265 * settle + 0.098 * pounce + 0.92 * bow + 0.35 * sniff
     // 衣服和项圈都挂在 chest 下，横向一起加宽，避免身体穿过衣片。
     chest.scale.set(1.072 + 0.081 * settle, 1 + 0.025 * inhale + 0.099 * settle, 1 - 0.107 * settle)
@@ -715,6 +741,8 @@ export function makeShiba(scene: T.Scene) {
       0.074 +
       0.205 * sleep +
       0.48 * turn +
+      0.29 * shiver +
+      facing * (0.23 * listen + 0.19 * scent) +
       0.96 * touch.wag +
       0.17 * touch.ear -
       0.27 * facing * scratch
@@ -728,7 +756,12 @@ export function makeShiba(scene: T.Scene) {
       0.036 * bound -
       0.37 * yawn +
       0.17 * bow +
-      0.39 * sniff -
+      0.39 * sniff +
+      0.13 * drowsy +
+      0.115 * nod +
+      0.16 * scent +
+      0.06 * snuffle -
+      0.13 * listen -
       0.039 * affection +
       0.239 * pillow +
       0.018 * Math.sin(t * 2) * (1 - sleep) -
@@ -740,7 +773,8 @@ export function makeShiba(scene: T.Scene) {
       notice * 0.22 +
       0.07 * run * Math.sin(stride) -
       sway * 0.61 -
-      0.238 * curiosity -
+      0.31 * curiosity +
+      0.22 * shiver -
       facing * (0.49 * scratch + 0.05 * rub) +
       0.027 * Math.sin(t * 1.59) * (1 - sleep) +
       affection * 0.117 * Math.sin(t * 5) -
@@ -760,13 +794,18 @@ export function makeShiba(scene: T.Scene) {
         0.162 * pounce -
         0.73 * bow -
         0.3 * sniff -
+        0.105 * drowsy -
+        0.08 * nod -
+        0.117 * scent -
+        0.047 * snuffle -
         0.235 * scratch +
         0.42 * bob -
         0.188 * cushion -
         0.18 * held,
-      0.109 + 0.672 * sleep + 0.162 * pounce + 0.52 * bow + 0.17 * sniff,
+      0.109 + 0.672 * sleep + 0.162 * pounce + 0.52 * bow + 0.17 * sniff + 0.16 * scent,
     )
-    retracted += (Number(sleepy > 0.22 || breathing) - retracted) * ease
+    retracted +=
+      (Number(sleepy > 0.22 || breathing || drowsy > 0.28 || scent > 0.35) - retracted) * ease
     const call = notice * (g(elapsed - 0.45, 0.13) + g(elapsed - 0.92, 0.13))
     // 低头前收好舌头，抬头后再伸出，避免从上方看见舌头穿过下唇。
     const sneeze = Math.min(1, touch.inhale + touch.achoo)
@@ -779,13 +818,22 @@ export function makeShiba(scene: T.Scene) {
       0.23 * aim * chase
     tag.position.z = 0.768 - 0.35 * settle
     tag.visible = settle + bow < 0.39
-    wag += dt * (6.15 + 9 * touch.wag + 5.4 * notice + 4.6 * mail + 6 * affection + 5.85 * chase)
+    wag +=
+      dt *
+      (6.15 +
+        6.5 * greeting +
+        9 * touch.wag +
+        5.4 * notice +
+        4.6 * mail +
+        6 * affection +
+        5.85 * chase)
     tail.position.set(0.34 - 0.061 * settle, -0.561 + 0.263 * settle, -0.401 - 0.154 * settle)
     tail.position.y += 0.47 * bow
     // 向画面右侧迈步时把尾巴转到身后，避免超出正交相机的取景范围。
     tail.rotation.y = 1.93 * Math.max(0, offset) + 2.45 * Math.max(0, sway)
     const amplitude =
       (0.116 +
+        0.21 * greeting +
         0.295 * touch.wag +
         0.16 * notice +
         0.125 * mail +
@@ -803,14 +851,14 @@ export function makeShiba(scene: T.Scene) {
     shadow.position.x += 1.5 * sway
     for (let i = 0; i < 2; i++) {
       const s = sides[i]
-      const amount = Math.max(blink, closed, touch.achoo)
+      const amount = Math.max(blink, closed, touch.achoo, smooth(drowsy, 0.43, 0.87), 0.95 * shake)
       const { eye, lid } = eyes[i]
       eye.scale.y = Math.max(0.01, 1 - amount)
-      eye.visible = amount < 0.83
+      eye.visible = amount < (drowsy > 0.35 || shake > 0.35 ? 0.55 : 0.83)
       lid.visible = !eye.visible
-      eye.position.x = glanceX * 0.022
-      eye.position.y = -glanceY * 0.017
-      lid.scale.y = 1 - 2 * sleepy
+      eye.position.x = glanceX * 0.029
+      eye.position.y = -glanceY * 0.021
+      lid.scale.y = 1 - 2 * Math.max(sleepy, smooth(drowsy, 0.27, 0.61))
       const twitch = g(((t + 2.4 * i) % 6.25) - 1, 0.193)
       // 只折下被碰到的那只耳朵。先折一次，随后小幅回弹两次。
       const flick = Math.max(0, s * touch.ear) * (0.54 - 0.28 * Math.cos(16 * elapsed))
@@ -820,7 +868,9 @@ export function makeShiba(scene: T.Scene) {
           flick +
           0.33 * affection +
           0.446 * sleep +
-          curiosity * 0.094 * i +
+          (s === facing ? -0.117 : 0.16) * listen +
+          0.21 * drowsy +
+          0.23 * shake * Math.sin(t * 19 - 1.24 + i * 0.33) +
           0.078 * twitch +
           0.119 * pounce +
           0.29 * yawn +
@@ -829,11 +879,11 @@ export function makeShiba(scene: T.Scene) {
           (s === facing ? 0.61 * scratch + 0.14 * rub : 0))
       ears[i].rotation.x = 0.1 + 0.083 * Math.sin(t * 2 + i) * (1 - sleep) + 0.074 * twitch
       const { arm, foot, hip, back } = paws[i]
-      const shake = Math.max(0, s * touch.paw)
+      const handshake = Math.max(0, s * touch.paw)
       const sign = i === 1 ? hold : 0
       const wave =
         (i === 0 ? notice * (0.92 + 0.08 * Math.sin(t * 13)) : 0) +
-        shake * (0.94 + 0.06 * Math.sin(elapsed * 12))
+        handshake * (0.94 + 0.06 * Math.sin(elapsed * 12))
       const trot = (run + skip) * Math.max(0, s * Math.sin(stride))
       const rearStep = (run + skip) * Math.max(0, -s * Math.sin(stride))
       const dangle = held * Math.sin(5.4 * t + i * Math.PI)
@@ -877,7 +927,7 @@ export function makeShiba(scene: T.Scene) {
         s *
           (0.61 * sign +
             0.33 * wave +
-            shake * (0.19 + 0.18 * Math.sin(elapsed * 10)) +
+            handshake * (0.19 + 0.18 * Math.sin(elapsed * 10)) +
             0.718 * hug +
             0.129 * held +
             0.133 * settle +
@@ -901,7 +951,7 @@ export function makeShiba(scene: T.Scene) {
       foot.rotation.x =
         0.72 * type +
         0.64 * held -
-        0.31 * shake -
+        0.31 * handshake -
         0.11 * dangle +
         0.31 * cushion +
         0.62 * belly +

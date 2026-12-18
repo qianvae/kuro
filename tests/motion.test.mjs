@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  gazeMotion,
   gazeTarget,
   habits,
   idleClock,
@@ -18,19 +19,53 @@ test('gaze stays bounded, preserves direction on distant displays and centers at
   assert.ok(gazeTarget(0.3, -0.1).y < 0)
 })
 
-test('idle gestures pause, resume after a delay and never replay after sleep', () => {
-  const tick = idleClock(() => 0)
-  const seen = []
-  for (let t = 0; t < 85; t += 0.5) {
-    const action = tick(t, true)
-    if (action && seen.at(-1) !== action.name) seen.push(action.name)
+test('视线先到、脖子跟上，回正时没有残留偏移', () => {
+  for (const fps of [14, 30, 60]) {
+    const follow = gazeMotion()
+    const first = follow(1 / fps, 1, -0.5, 0, 0, 0)
+    assert.ok(first.glanceX > first.yaw / 0.51 + 0.25)
+    assert.ok(first.glanceY < 0 && first.pitch < 0)
+    for (let i = 1; i < fps; i++) follow(1 / fps, 1, -0.5, 0, 0, 0)
+    const held = follow(0, 1, -0.5, 0, 0, 0)
+    assert.ok(held.yaw > 0.5 && held.yaw < 0.51)
+    for (let i = 0; i < fps * 2; i++) follow(1 / fps, 0, 0, 0, 0, 0)
+    assert.ok(Object.values(follow(0, 0, 0, 0, 0, 0)).every((v) => Math.abs(v) < 0.001))
+    const ball = follow(0.15, 0, 0, 1, -1, 0)
+    assert.ok(ball.glanceX < -0.95 && ball.glanceY > 0.95 && ball.yaw < 0)
   }
-  assert.deepEqual(seen, habits)
-  assert.equal(tick(85, false), undefined)
-  assert.equal(tick(85.5, true), undefined)
-  assert.equal(tick(205, true), undefined)
-  for (let t = 206; t < 214; t++) assert.equal(tick(t, true), undefined)
-  assert.equal(tick(214, true).direction, -1)
+})
+
+test('闲时动作每轮各一次，跨轮不连演同一动作，左右方向在动作内保持一致', () => {
+  for (const random of [() => 0, () => 0.999, () => 0.55]) {
+    const tick = idleClock(random)
+    const seen = []
+    let last
+    for (let t = 0; t < 700; t += 0.5) {
+      const action = tick(t, true)
+      if (action && !last) {
+        assert.notEqual(seen.at(-1), action.name)
+        seen.push(action.name)
+      }
+      if (action && last) assert.equal(action.direction, last.direction)
+      last = action
+    }
+    assert.ok(seen.length >= 2 * habits.length)
+    for (let i = 0; i < 2; i++)
+      assert.deepEqual(
+        new Set(seen.slice(i * habits.length, (i + 1) * habits.length)),
+        new Set(habits),
+      )
+  }
+})
+
+test('交互打断或从睡眠恢复后，重新等待九秒，不补演旧动作', () => {
+  const tick = idleClock(() => 0)
+  for (let t = 0; t < 9; t++) assert.equal(tick(t, true), undefined)
+  assert.equal(tick(9, true).name, 'stretch')
+  assert.equal(tick(10, false), undefined)
+  assert.equal(tick(10.5, true), undefined)
+  for (let t = 205; t < 214; t++) assert.equal(tick(t, true), undefined)
+  assert.equal(tick(214, true).name, 'walk')
 })
 
 test('short walks stay within the canvas, plant one diagonal and end at home', () => {

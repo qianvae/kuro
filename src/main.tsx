@@ -60,7 +60,7 @@ import {
 } from '../desktop/briefing.mjs'
 import { Inbox, MailTip, useDelivery, useUnread } from './Inbox'
 import { chime } from './chime'
-import { defaultVolume, petName } from '../desktop/state.mjs'
+import { defaultNap, napChoices, defaultVolume, petName } from '../desktop/state.mjs'
 import { parseTask } from './taskText.mjs'
 import { outfitFor } from './wardrobe'
 import { Puppy, pickPart } from './Puppy'
@@ -102,7 +102,7 @@ function when(n: number, full = false) {
 // mode 来自两个窗口共享的活动，action 是当前窗口的短暂动作。例如摸头暂时覆盖闲置，计时结束后回到最新的 mode。
 // Floating 在拖动时优先显示抓起动作，自动送信则要等大壮空闲。最终姿势由 Puppy 接收。
 function usePose() {
-  const { quiet, activity, tasks, alerts } = useKuro()
+  const { quiet, activity, tasks, alerts, naturalRest } = useKuro()
   const lastTasks = useRef(tasks)
   const alertId = alerts[0]?.task ? alerts[0].id : undefined
   const lastAlert = useRef(alertId)
@@ -140,7 +140,7 @@ function usePose() {
   }
   const [replay, restart] = useState(0)
   function touch(part: Reaction) {
-    if (mode === 'sleep') choose('idle')
+    if (mode === 'sleep' || naturalRest) choose('idle')
     else if (mode === 'play') choose('play')
     else {
       // 翻身时再点一下就摸摸它，避免连续翻身。单击动作属于当前窗口，无需写盘或广播。
@@ -790,6 +790,24 @@ function Settings({ now }: { now: Date }) {
           label="每日换装"
         />
       </div>
+      {api && (
+        <div className="item setting">
+          <MoonStar />
+          <strong>自动入睡</strong>
+          <span>Mac 闲置时打盹，动动鼠标或按键就醒</span>
+          <select
+            aria-label="自动入睡"
+            value={s.napMinutes ?? defaultNap}
+            onChange={(event) => send('napMinutes', undefined, Number(event.target.value))}
+          >
+            {napChoices.map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {minutes ? minutes + ' 分钟后' : '关闭'}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="item setting">
         <Moon />
         <strong>安静陪伴</strong>
@@ -868,7 +886,7 @@ function Panel() {
   const unread = useUnread()
   // 只记正在编辑的 ID，每次从快照拿最新任务，桌宠上的推迟或完成会同步到表单。
   const [modal, show] = useState<{ id?: string }>()
-  const { quiet, tasks } = useKuro()
+  const { quiet, tasks, naturalRest } = useKuro()
   const editing = modal?.id ? tasks.find((t) => t.id === modal.id) : undefined
   const [confirmation, confirmTask] = useState('')
   useEffect(() => {
@@ -883,7 +901,7 @@ function Panel() {
   const greeting =
     h < 5 ? '夜深啦' : h < 11 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好'
   const breathing = pose === 'breathe'
-  const sleeping = mode === 'sleep'
+  const sleeping = mode === 'sleep' || naturalRest === 'sleep'
   const playing = mode === 'play'
   useEffect(() => {
     const timer = setInterval(() => clock(new Date()), 10000)
@@ -987,13 +1005,15 @@ function Panel() {
                       ? reactions[pose as Reaction][1]
                       : pose === 'cheer'
                         ? '又完成一件事，真棒！'
-                        : pose === 'sleep'
+                        : pose === 'sleep' || (pose === 'idle' && sleeping)
                           ? '呼噜呼噜……摸摸头就能叫醒我。'
-                          : pose === 'play'
-                            ? '接住啦！点我再抛一次吧。'
-                            : quiet
-                              ? '我就在这里，安静地陪着你。'
-                              : '我是' + petName + '，今天也陪着你。'}
+                          : pose === 'idle' && naturalRest === 'drowsy'
+                            ? '有点困了……让我眯一会儿。'
+                            : pose === 'play'
+                              ? '接住啦！点我再抛一次吧。'
+                              : quiet
+                                ? '我就在这里，安静地陪着你。'
+                                : '我是' + petName + '，今天也陪着你。'}
               </p>
               <div className="actions">
                 <button className="dark" onClick={hug}>

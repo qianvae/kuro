@@ -160,6 +160,15 @@ scene 场景
 
 **注意单位。** 任务的 `due` 和跨窗口玩球的 `since` 是毫秒时间戳。指针事件的 `timeStamp` 和帧循环的 `performance.now()` 是页面内的毫秒计时。传给模型的 `t`、`elapsed`、`dt` 则以秒为单位。调动画前先确认单位和计时起点。
 
+### 看一眼、转头和小睡分别由谁控制
+
+1. **跟随鼠标。** [Puppy.tsx](../src/Puppy.tsx) 将本地指针或桌宠收到的 `gaze` 转成方向。停止移动 1.25 秒后，`interest` 开始下降，到 2 秒时归零。[motion.mjs](../src/motion.mjs) 的 `gazeMotion` 用较快的速度更新眼睛，再让脖子跟随平滑后的方向。玩球时目标会切到小球。每帧按秒推进，降低帧率时也能保持先后顺序。
+2. **随机动作。** 每个画布有自己的 `idleClock`。空闲约 9 秒后，从剩余动作里抽一个，抽完一轮重新填充，避开刚做过的动作。计时器把动作名、方向和经过的秒数交给 [shiba.ts](../src/shiba.ts) 的 `animate`。搜 `shiver` 可以看到胸口与耳朵的摆动如何落后于头部。交互和隐藏窗口会打断当前动作。
+3. **判断是否入睡。** [主进程](../desktop/main.cjs) 的 `checkNap` 每秒读取系统闲置秒数，交给 [napPhase](../desktop/state.mjs) 与设置的分钟数比较。以默认值为例，292 秒进入 `drowsy`，300 秒进入 `sleep`。阶段变化才触发额外广播，设置中的 `napMinutes` 会持久化，运行时的 `naturalRest` 只加入窗口快照。
+4. **区分两种睡觉。** `naturalRest()` 遇到手动活动、安静陪伴、提醒或 Codex 工作会让位。`Puppy` 只在姿势为空闲时显示自然小睡。这样键盘输入可以结束自动小睡，同时手动的 `activity` 仍由用户控制。查看 `drowsy` 和 `rest` 的交接，注意眼睛要保持闭合直到下巴落向前爪。
+
+运行 `node --test tests/motion.test.mjs tests/state.test.mjs` 可比较不同帧率和闲置时间边界。在 Mac 上运行 `npm run build` 和 `node tests/companion-desktop.mjs`，这个[双窗口测试](../tests/companion-desktop.mjs)在临时进程中模拟闲置秒数，输出打哈欠、困倦、睡着和醒来的截图。
+
 ### 为什么尾尖会晚一点跟上
 
 在 [shiba.ts](../src/shiba.ts) 搜索 `addTail`。样条曲线确定了尾巴的形状，`coat` 用同一份材质包住皮肤和毛发。读 [coat.ts](../src/coat.ts) 时注意区分两个阶段。

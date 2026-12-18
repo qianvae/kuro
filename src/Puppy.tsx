@@ -8,7 +8,7 @@ import { disposeMeshes } from './mesh'
 import { outfitFor } from './wardrobe'
 import { makeShiba, type Pose } from './shiba'
 import portrait from '../art/kuro.png'
-import { gazeTarget, idleClock, strokes } from './motion.mjs'
+import { gazeTarget, idleClock, ramp, strokes } from './motion.mjs'
 import { api, useKuro } from './store'
 import { petName } from '../desktop/state.mjs'
 import { movedBeyondTap, type Reaction, type touchMap } from './touch'
@@ -115,12 +115,15 @@ export function Puppy({
     readMail = [],
     dailyOutfit,
     codexWork,
+    naturalRest,
     alerts,
     morningUntil,
   } = useKuro()
   // 工作状态只接管闲置姿势。抱抱、拖动、睡觉等动作结束后，自动恢复当前任务对应的道具。
   if (pose === 'idle' && !quiet && !alerts.length && !morningUntil) {
     if (codexWork === 'running') pose = 'typing'
+    // 只覆盖空闲画面，送信、提醒和用户主动交互仍能抢先播放。
+    else if (naturalRest) pose = naturalRest
   }
   const autoDress = useRef(dailyOutfit)
   autoDress.current = dailyOutfit
@@ -208,7 +211,9 @@ export function Puppy({
       const now = performance.now()
       const current = state.current
       if (current !== 'idle' || peaceful.current) moved = -Infinity
-      const active = now - moved < 1800
+      // 停下后先注视片刻，再渐渐收回视线。距离太远的光标不会让头一直扭向一侧。
+      const interest = 1 - ramp(now - moved, 1250, 2000)
+      const active = interest > 0
       if (previous !== current || lastReplay !== sequence.current) {
         lastReplay = sequence.current
         previous = current
@@ -226,8 +231,8 @@ export function Puppy({
         animate(
           now / 1000,
           current,
-          active ? x : 0,
-          active ? y : 0,
+          x * interest,
+          y * interest,
           elapsed / 1000,
           idle,
           now - sample < 95 ? speed : 0,

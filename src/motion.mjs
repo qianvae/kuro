@@ -8,25 +8,62 @@ export function gazeTarget(dx, dy) {
   return { x: dx / distance, y: dy / distance }
 }
 
-export const habits = ['stretch', 'walk', 'yawn', 'scratch']
-
-// 闲时动作只服务当前画面。交互打断或帧间隔过长时重新等待，避免电脑唤醒后连续补演。
-export function idleClock(random = Math.random) {
-  let next = 9
-  let index = 0
-  let last = 0
-  let direction = 1
-  const duration = 4.8
-  return (time, available) => {
-    if (!available || time - last > 1) next = time + 9
-    last = time
-    if (time >= next + duration) {
-      next = time + 15 + 12 * random()
-      index = (index + 1) % habits.length
-      if (!index) direction *= -1
+// 眼睛快速对准目标，脖子经过两段缓动才跟上。目标快速划过时只瞥一眼，
+// 朝同一方向移动时才明显转头。按秒拆小步，低帧率下也保留先后关系。
+export function gazeMotion() {
+  let focusX = 0,
+    focusY = 0
+  const gaze = { glanceX: 0, glanceY: 0, yaw: 0, pitch: 0 }
+  return (dt, x, y, chase, aim, air) => {
+    for (let left = dt; left > 0; left -= 1 / 120) {
+      const step = Math.min(left, 1 / 120)
+      const eyes = 1 - Math.exp(-step * 29)
+      const focus = 1 - Math.exp(-step * (10 + 15 * chase))
+      const neck = 1 - Math.exp(-step * (6 + 3 * chase))
+      gaze.glanceX += (x + aim * chase - gaze.glanceX) * eyes
+      gaze.glanceY += (y + (1 - air) * chase - gaze.glanceY) * eyes
+      focusX += (x * 0.51 + aim * 0.62 * chase - focusX) * focus
+      focusY += (y * 0.285 + (0.325 - 0.201 * air) * chase - focusY) * focus
+      gaze.yaw += (focusX - gaze.yaw) * neck
+      gaze.pitch += (focusY - gaze.pitch) * neck
     }
+    return gaze
+  }
+}
+
+export const habits = ['stretch', 'walk', 'yawn', 'scratch', 'listen', 'sniff', 'shake']
+
+// 每轮从剩下的动作里随机抽取，跨轮避开上一个动作。只在开始时掷一次骰子，
+// 避免每帧切换动作或左右方向。隐藏、交互和长时间停帧都会取消当前动作。
+export function idleClock(random = Math.random) {
+  let next = 9,
+    last = 0,
+    direction = 1
+  let previous = '',
+    current = ''
+  let bag = []
+  return (time, available) => {
+    if (!available || time - last > 1) {
+      next = time + 9
+      current = ''
+    }
+    last = time
     if (time < next) return
-    return { name: habits[index], age: time - next, direction }
+    if (!current) {
+      if (!bag.length) bag = [...habits]
+      const choices = bag.filter((name) => name !== previous)
+      current = choices[Math.floor(random() * choices.length)]
+      bag.splice(bag.indexOf(current), 1)
+      previous = current
+      direction = random() < 0.5 ? -1 : 1
+    }
+    const age = time - next
+    if (age >= 4.8) {
+      current = ''
+      next = time + 15 + 12 * random()
+      return
+    }
+    return { name: current, age, direction }
   }
 }
 

@@ -34,7 +34,7 @@ else
     })
 
 async function start() {
-  const { initial, update, snapshot, playDuration, petName } = await import('./state.mjs')
+  const { initial, update, snapshot, playDuration, petName, napPhase } = await import('./state.mjs')
   const { projectRoot, inspectProject, projectMonitor } = await import('./developer.mjs')
   const { desktopMonitor } = await import('./codex-desktop.mjs')
   const { codexTasks } = await import('./codex-tasks.mjs')
@@ -142,9 +142,26 @@ async function start() {
   function toggle() {
     commit({ type: 'visible', value: !state.visible })
   }
+  // 自动小睡不写入 activity。手动睡觉、安静陪伴由用户决定，键鼠恢复活动时不能把它们唤醒。
+  let nap
+  function naturalRest() {
+    if (state.quiet || (state.activity && state.activity.name !== 'idle')) return
+    if (state.alerts.length || state.morningUntil || codexTip || jobs[0]?.status === 'running')
+      return
+    return nap
+  }
+  function checkNap() {
+    const next =
+      state.napMinutes === 0
+        ? undefined
+        : napPhase(powerMonitor.getSystemIdleTime(), state.napMinutes)
+    if (next === nap) return
+    nap = next
+    broadcast()
+  }
   // 每次打开菜单时按最新状态重建。睡觉和玩球会改变共享活动，试送只通知桌宠播放临时动作。
   function menu() {
-    const activity = state.activity?.name ?? (state.quiet ? 'sleep' : 'idle')
+    const activity = naturalRest() ?? state.activity?.name ?? (state.quiet ? 'sleep' : 'idle')
     function select(value) {
       commit({ type: 'activity', value })
     }
@@ -326,6 +343,7 @@ async function start() {
   // 项目目录仅供小窝展示。桌宠只收到不含项目名、路径和提交信息的庆祝信号。
   const view = (sender) => ({
     ...state,
+    naturalRest: naturalRest(),
     mail,
     loginStatus,
     codexTip,
@@ -389,6 +407,8 @@ async function start() {
       fs.renameSync(file + '.tmp', file)
     }
     state = next
+    // 不等下一次系统轮询，点「叫醒」、切换活动或关闭自动入睡后两个窗口立即响应。
+    if (['activity', 'napMinutes', 'quiet'].includes(action.type)) nap = undefined
     if (state.quiet || !state.developer) {
       clearTimeout(codexTimer)
       codexTip = undefined
@@ -643,6 +663,7 @@ async function start() {
     if (jobs.length) updateWork(work.tick(now), now)
     const morning = morningAction(state, now)
     if (morning) commit({ type: morning })
+    checkNap()
   }
   tick()
   const timer = setInterval(tick, 1000)

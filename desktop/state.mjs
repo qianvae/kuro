@@ -7,6 +7,16 @@ import { dayKey, morningAction, validMorning } from './briefing.mjs'
 export const petName = '大壮'
 export const playDuration = 18000
 export const defaultVolume = 75
+export const napChoices = [0, 5, 10, 15, 30]
+export const defaultNap = 5
+
+// Mac 返回距上次键鼠操作的秒数。只保存分钟偏好，当前困意由主进程临时计算，重启不续播。
+export function napPhase(seconds, minutes = defaultNap) {
+  if (!napChoices.includes(minutes) || !minutes || !Number.isFinite(seconds)) return
+  const left = minutes * 60 - seconds
+  if (left <= 0) return 'sleep'
+  if (left <= 8) return 'drowsy'
+}
 
 // 比较前后两份状态，只有刚出现的任务提醒、Codex 回复、简报和新信件才触发声音。两个窗口收到同一次广播，
 // 由 store.ts 只在小窝窗口调用本函数，避免两个音源叠加。
@@ -37,6 +47,7 @@ export function initial() {
     developer: false,
     projects: [],
     dailyOutfit: true,
+    napMinutes: defaultNap,
     quiet: false,
     sound: true,
     volume: defaultVolume,
@@ -216,6 +227,10 @@ export function update(state, action, now = Date.now()) {
       break
     case 'mood':
       s.moods.unshift({ at: now, mood: value })
+      break
+    case 'napMinutes':
+      if (!napChoices.includes(value) || s.napMinutes === value) return state
+      s.napMinutes = value
       break
     case 'activity':
       if (!['idle', 'sleep', 'play'].includes(value)) return state

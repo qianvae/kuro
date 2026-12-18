@@ -68,6 +68,14 @@ try {
   await click(pet, '知道了')
   await home.waitForTimeout(1600)
   assert.equal(await app.evaluate(() => globalThis.audioCount), 1)
+  // 模拟用户离开五分钟。即使已经睡着，Codex 工作和回复依然优先。
+  await app.evaluate(({ powerMonitor }) => {
+    Object.defineProperty(powerMonitor, 'getSystemIdleTime', {
+      configurable: true,
+      value: () => 320,
+    })
+  })
+  await pet.locator('.puppy.sleep').waitFor()
   await send('one', 'UserPromptSubmit')
   await home.getByText('正在执行').waitFor()
   await pet.locator('.puppy.typing canvas').waitFor()
@@ -84,6 +92,9 @@ try {
   await home.waitForTimeout(1510)
   await pet.screenshot({ path: join(dir, 'codex.png'), omitBackground: true })
   await home.screenshot({ path: join(dir, 'panel.png') })
+  await app.evaluate(({ powerMonitor }) => {
+    Object.defineProperty(powerMonitor, 'getSystemIdleTime', { configurable: true, value: () => 0 })
+  })
   await click(pet, '知道了')
   await send('one')
   assert.equal(await pet.evaluate(() => window.kuro.read().codexTip), undefined)
