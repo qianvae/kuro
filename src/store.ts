@@ -86,6 +86,10 @@ export type State = {
   sound?: boolean
   volume?: number
   visible: boolean
+  showInFullScreen?: boolean
+  hideOnMirror?: boolean
+  mirrorStatus?: 'off' | 'checking' | 'clear' | 'mirrored' | 'error'
+  mirrorHidden?: boolean
   size: number
 }
 // 类型声明只描述 API 形状。真实实现来自 desktop/preload.cjs，普通浏览器中 window.kuro 不存在。

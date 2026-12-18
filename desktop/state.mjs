@@ -21,7 +21,7 @@ export function napPhase(seconds, minutes = defaultNap) {
 // 比较前后两份状态，只有刚出现的任务提醒、Codex 回复、简报和新信件才触发声音。两个窗口收到同一次广播，
 // 由 store.ts 只在小窝窗口调用本函数，避免两个音源叠加。
 export function newCue(previous, next) {
-  if (next.quiet || next.sound === false) return
+  if (next.mirrorHidden || next.quiet || next.sound === false) return
   if (next.alerts.some((a) => a.task && !previous.alerts.some((old) => old.id === a.id)))
     return 'task'
   if (next.codexTip && next.codexTip.at !== previous.codexTip?.at) return 'mail'
@@ -52,6 +52,8 @@ export function initial() {
     sound: true,
     volume: defaultVolume,
     visible: true,
+    showInFullScreen: true,
+    hideOnMirror: false,
     size: 184,
     reminders: [
       { id: 'water', title: '喝点水吧', minutes: 60, next: 0 },
@@ -245,6 +247,11 @@ export function update(state, action, now = Date.now()) {
       break
     case 'position':
       s.position = value
+      break
+    case 'showInFullScreen':
+    case 'hideOnMirror':
+      if (typeof value !== 'boolean' || state[type] === value) return state
+      s[type] = value
       break
     case 'visible':
       s.visible = !!value

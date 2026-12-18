@@ -160,6 +160,17 @@ scene 场景
 
 **注意单位。** 任务的 `due` 和跨窗口玩球的 `since` 是毫秒时间戳。指针事件的 `timeStamp` 和帧循环的 `performance.now()` 是页面内的毫秒计时。传给模型的 `t`、`elapsed`、`dt` 则以秒为单位。调动画前先确认单位和计时起点。
 
+### 为什么投屏结束后能记住手动隐藏
+
+1. [陪伴设置](../src/main.tsx) 通过 `send` 提交两个独立偏好。[状态模块](../desktop/state.mjs) 只接收布尔值。旧存档缺少这些字段时，默认允许全屏显示，关闭镜像检测。
+2. [主进程](../desktop/main.cjs) 的 `applyFullScreen` 只设置透明窗口能否出现在其他应用的全屏空间。真正显示或隐藏由 `syncPet` 统一处理，条件是用户打开了「显示桌宠」且当前无需避开投屏。
+3. [镜像检测](../desktop/display.mjs) 查询每块屏幕的镜像组标志。屏幕变化和唤醒会触发检查，250 毫秒内的连续事件合成一次查询。每 15 秒补查一次。对照 `generation` 看一次旧查询在开关关闭后才返回时，为什么不能把桌宠重新藏起来。
+4. 主进程只把 `mirrorStatus` 和 `mirrorHidden` 放进运行时快照。投屏中到期的任务照常入队，[提示音判断](../desktop/state.mjs) 跳过本次声音。退出镜像时，新旧快照都有同一条提醒，所以不会重复播放。
+
+用 `node --test tests/display.test.mjs` 验证乱序返回与计时边界。在 Mac 上运行 `npm run build` 和 `node tests/display-desktop.mjs`，[桌面测试](../tests/display-desktop.mjs) 会先读取真实镜像状态，再在临时应用进程里模拟切换，不改系统显示设置。
+
+在 Apple 芯片 Mac 上打包后，在项目根目录运行 `node tests/fullscreen-desktop.mjs "$PWD/release/Kuro-darwin-arm64/Kuro.app/Contents/MacOS/Kuro"` 可单独验证全屏。这个[跨应用测试](../tests/fullscreen-desktop.mjs) 会短暂打开另一个全屏窗口，按开、关、再开的顺序比较 macOS 窗口列表里的前后次序。仅检查 Electron 的 `isVisible()` 无法判断窗口是否在当前空间。
+
 ### 看一眼、转头和小睡分别由谁控制
 
 1. **跟随鼠标。** [Puppy.tsx](../src/Puppy.tsx) 将本地指针或桌宠收到的 `gaze` 转成方向。停止移动 1.25 秒后，`interest` 开始下降，到 2 秒时归零。[motion.mjs](../src/motion.mjs) 的 `gazeMotion` 用较快的速度更新眼睛，再让脖子跟随平滑后的方向。玩球时目标会切到小球。每帧按秒推进，降低帧率时也能保持先后顺序。

@@ -39,6 +39,7 @@ async function start() {
   const { desktopMonitor } = await import('./codex-desktop.mjs')
   const { codexTasks } = await import('./codex-tasks.mjs')
   const { codexSetup, codexReceiver } = await import('./codex.mjs')
+  const { mirrorMonitor } = await import('./display.mjs')
   const { loginItem } = await import('./login.mjs')
   const { morningAction, weatherService } = await import('./briefing.mjs')
   const weather = weatherService((url, options) => net.fetch(url, options))
@@ -94,7 +95,30 @@ async function start() {
   })
   pet.setAlwaysOnTop(true, 'floating')
   pet.setIgnoreMouseEvents(true, { forward: true })
-  pet.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false })
+  // 只调整透明窗口，小窝维持普通窗口。
+  function applyFullScreen() {
+    const enabled = state.showInFullScreen !== false
+    // 先更新窗口的全屏能力，再设置能加入的空间。仅清除 visibleOnFullScreen 时，
+    // macOS 仍可能让悬浮窗跨入全屏空间，因此关闭时同时把大壮留在当前普通桌面。
+    if (process.platform === 'darwin') pet.setFullScreenable(enabled)
+    pet.setVisibleOnAllWorkspaces(enabled, { visibleOnFullScreen: enabled })
+  }
+  applyFullScreen()
+  const mac = process.platform === 'darwin'
+  let mirrorStatus = mac && state.hideOnMirror ? 'checking' : 'off'
+  const mirrorHidden = () => mirrorStatus !== 'off' && mirrorStatus !== 'clear'
+  // 所有显示入口共用同一条规则。投屏期间修改「显示桌宠」只改变偏好，结束时按最新偏好恢复。
+  function syncPet() {
+    if (state.visible && !mirrorHidden()) pet.showInactive()
+    else pet.hide()
+  }
+  const mirror = mirrorMonitor((status) => {
+    if (quitting || status === mirrorStatus) return
+    const wasHidden = mirrorHidden()
+    mirrorStatus = status
+    if (wasHidden !== mirrorHidden()) syncPet()
+    broadcast()
+  })
   // 用当前显示器的工作区限制窗口边界，避开菜单栏和 Dock。副屏的起点可能为负，不能直接从 0 开始夹取。
   function place(x, y, width, height, area) {
     const { x: left, y: top, width: w, height: h } = area
@@ -131,8 +155,16 @@ async function start() {
     if (state.position?.x !== x || state.position?.y !== y)
       commit({ type: 'position', value: { x, y } })
   }
-  screen.on('display-removed', () => position(true))
-  screen.on('display-metrics-changed', () => position())
+  screen.on('display-added', mirror.check)
+  screen.on('display-removed', () => {
+    mirror.check()
+    position()
+  })
+  screen.on('display-metrics-changed', (_, display, changed) => {
+    // 菜单栏或 Dock 的显隐只改变工作区，进入全屏时不需要因此收起桌宠。
+    if (changed.some((key) => key !== 'workArea')) mirror.check()
+    position()
+  })
   function open(page, id) {
     if (page === 'morning') commit({ type: 'closeMorning' })
     panel.show()
@@ -182,7 +214,7 @@ async function start() {
       { label: '收件箱', click: () => open('inbox') },
       {
         label: '试试送信',
-        enabled: state.visible,
+        enabled: state.visible && !mirrorHidden(),
         submenu: [
           { label: '叼信封', click: () => pet.webContents.send('play', 'jobs') },
           { label: '叼报纸', click: () => pet.webContents.send('play', 'news') },
@@ -282,7 +314,7 @@ async function start() {
       clearTimeout(codexTimer)
       codexTip = { ...result, at: now }
       codexTimer = setTimeout(clearCodex, 30000)
-      if (!result.test && !state.visible && Notification.isSupported()) {
+      if (!result.test && !state.visible && !mirrorHidden() && Notification.isSupported()) {
         const n = new Notification({
           title: petName + '提醒你',
           body: 'Codex 有新回复啦',
@@ -343,6 +375,10 @@ async function start() {
   // 项目目录仅供小窝展示。桌宠只收到不含项目名、路径和提交信息的庆祝信号。
   const view = (sender) => ({
     ...state,
+    // 小窝的开关表示长期偏好。桌宠根据实际可见性决定是否开始送信。
+    visible: state.visible && (sender === panel.webContents || !mirrorHidden()),
+    mirrorStatus: mac ? mirrorStatus : undefined,
+    mirrorHidden: mirrorHidden(),
     naturalRest: naturalRest(),
     mail,
     loginStatus,
@@ -378,6 +414,7 @@ async function start() {
       broadcast()
       if (
         fresh &&
+        !mirrorHidden() &&
         !state.visible &&
         !panel.isVisible() &&
         !state.quiet &&
@@ -417,13 +454,13 @@ async function start() {
       position()
       remember()
     }
-    if (state.visible !== previous.visible) {
-      if (state.visible) pet.showInactive()
-      else pet.hide()
-    }
+    if (state.showInFullScreen !== previous.showInFullScreen) applyFullScreen()
+    if (mac && state.hideOnMirror !== previous.hideOnMirror) mirror.enable(state.hideOnMirror)
+    if (state.visible !== previous.visible) syncPet()
     broadcast()
     if (
       !state.visible &&
+      !mirrorHidden() &&
       !panel.isVisible() &&
       state.alerts.length &&
       state.alerts[0].id !== previous.alerts[0]?.id
@@ -636,7 +673,8 @@ async function start() {
   await Promise.all([panel.loadFile(index), pet.loadFile(index, { hash: 'pet' })])
   startCodex()
   if (!startedAtLogin) open()
-  if (state.visible) pet.showInactive()
+  if (mac && state.hideOnMirror) mirror.enable(true)
+  syncPet()
   app.on('activate', () => open())
   // 投递会改变目录修改时间。平时只比较时间戳，Mac 唤醒后还会主动扫描一次。
   let lastChange = 0
@@ -662,7 +700,8 @@ async function start() {
     pollDesktop()
     if (jobs.length) updateWork(work.tick(now), now)
     const morning = morningAction(state, now)
-    if (morning) commit({ type: morning })
+    // 镜像期间暂缓首次投递，结束后仍在上午即可补发；已有气泡仍按时过期。
+    if (morning && (morning === 'closeMorning' || !mirrorHidden())) commit({ type: morning })
     checkNap()
   }
   tick()
@@ -694,9 +733,11 @@ async function start() {
       (cursor.y - box.y - box.height) / state.size + 0.64,
     )
   }, 80)
+  powerMonitor.on('resume', mirror.check)
   powerMonitor.on('resume', tick)
   powerMonitor.on('resume', () => refreshInbox())
   app.on('will-quit', () => {
+    mirror.stop()
     clearInterval(timer)
     clearInterval(gazeTimer)
     clearInterval(projectTimer)

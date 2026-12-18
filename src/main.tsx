@@ -6,6 +6,8 @@ import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   Bell,
+  Cast,
+  Fullscreen,
   BookHeart,
   CalendarDays,
   Check,
@@ -856,6 +858,38 @@ function Settings({ now }: { now: Date }) {
               label="显示桌宠"
             />
           </div>
+          {s.mirrorStatus && (
+            <>
+              <div className="item setting">
+                <Fullscreen />
+                <strong>全屏时显示</strong>
+                <span>其他应用进入全屏时，大壮也跟着你</span>
+                <Toggle
+                  on={s.showInFullScreen !== false}
+                  toggle={() => send('showInFullScreen', undefined, s.showInFullScreen === false)}
+                  label="全屏时显示"
+                />
+              </div>
+              <div className="item setting">
+                <Cast />
+                <strong>投屏时自动隐藏</strong>
+                <span aria-live="polite">
+                  {s.mirrorStatus === 'mirrored'
+                    ? '正在镜像，已隐藏桌宠并暂停提示音'
+                    : s.mirrorStatus === 'checking'
+                      ? '正在检查屏幕镜像…'
+                      : s.mirrorStatus === 'error'
+                        ? '检测失败，暂时隐藏，正在重试'
+                        : '仅在屏幕镜像时生效，扩展屏照常显示'}
+                </span>
+                <Toggle
+                  on={!!s.hideOnMirror}
+                  toggle={() => send('hideOnMirror', undefined, !s.hideOnMirror)}
+                  label="投屏时自动隐藏"
+                />
+              </div>
+            </>
+          )}
           <div className="item setting">
             <Settings2 />
             <strong>桌宠大小</strong>
