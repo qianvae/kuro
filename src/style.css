@@ -530,13 +530,40 @@ select {
 input[type='range'] {
   padding: 0;
 }
-.veil {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: #30221038;
-  z-index: 3;
+/* 任务标题、时间和铅笔共用一个编辑按钮，勾选与删除仍是独立操作。 */
+.edit-task {
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  text-align: left;
+  gap: 12px;
+  border-radius: 8px;
+}
+.edit-task time {
+  white-space: nowrap;
+}
+.edit-task svg,
+.task-dialog small:not(.over) {
+  color: var(--sub);
+}
+.edit-task:hover svg,
+.edit-task:focus-visible svg {
+  color: #ab6b20;
+}
+.dialog.task-dialog {
+  padding: 0;
+  margin: auto;
+  border: none;
+  border-radius: 23px;
+  color: var(--ink);
+}
+.task-dialog .card {
+  padding: 28px;
+  gap: 20px;
+}
+.task-time-actions {
+  display: flex;
+  gap: 12px;
 }
 .dialog {
   width: min(438px, 94vw);
@@ -1107,7 +1134,7 @@ nav i {
   border-radius: 23px;
   color: var(--ink);
 }
-.reminder-dialog::backdrop {
+.dialog::backdrop {
   background: #30221038;
 }
 .reminder-dialog form {

@@ -1,6 +1,6 @@
 /**
  * 小窝和桌宠共用的 React 入口。建议先看文件末尾的 createRoot，按地址里的 #pet 选择 Floating 或 Panel。
- * 读任务功能时先找 NewTask.submit，再跟到 store.ts 的 send。读交互动作时先看 usePose，再看 Puppy.tsx。
+ * 读任务功能时先找 TaskEditor.submit，再跟到 store.ts 的 send。读交互动作时先看 usePose，再看 Puppy.tsx。
  */
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -46,6 +46,7 @@ import {
   type Activity,
   type Report,
   type Reminder,
+  type Task,
 } from './store'
 import { CodexTip } from './Codex'
 import { Developer } from './Developer'
@@ -333,7 +334,8 @@ function Face({ i }: { i: number }) {
   )
 }
 // 小窝只展示到今天为止的任务和未定时待办，任务页展示全部。filter 产生新数组，后面的 sort 不会打乱共享快照。
-function TaskList({ home, add }: { home: boolean; add: () => void }) {
+function TaskList({ home, open }: { home: boolean; open: (id?: string) => void }) {
+  const add = () => open()
   const { tasks } = useKuro()
   const filtered = tasks.filter(
     (t) => !home || !t.due || localDay(new Date(t.due)) <= localDay(new Date()),
@@ -380,10 +382,18 @@ function TaskList({ home, add }: { home: boolean; add: () => void }) {
               >
                 {t.done && <Check size={15} />}
               </button>
-              <span>{t.title}</span>
-              {!!t.due && (
-                <time className={!t.done && t.due < Date.now() ? 'over' : ''}>{when(t.due)}</time>
-              )}
+              <button
+                className="edit-task"
+                aria-label={'编辑' + t.title}
+                title="编辑任务"
+                onClick={() => open(t.id)}
+              >
+                <span>{t.title}</span>
+                {!!t.due && (
+                  <time className={!t.done && t.due < Date.now() ? 'over' : ''}>{when(t.due)}</time>
+                )}
+                <Pencil size={15} />
+              </button>
               <button
                 className="delete"
                 onClick={() => send('delete', t.id)}
@@ -399,32 +409,46 @@ function TaskList({ home, add }: { home: boolean; add: () => void }) {
   )
 }
 // 表单把原文、识别结果和手动调整分开存，切换“用原文”时仍能恢复识别结果。仅提交时才把任务写入共享状态。
-function NewTask({
+function TaskEditor({
+  task,
   close,
   saved,
 }: {
+  task?: Task
   close: () => void
   saved: (title: string, due: number) => void
 }) {
-  const [input, setInput] = useState('')
-  const [parsed, setParsed] = useState(() => parseTask(''))
-  const [literal, setLiteral] = useState(false)
-  // undefined 表示跟随自动识别，空字符串表示用户明确清空，其他字符串是本地日期时间。这里要保留三种状态。
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    // 原生模态框将键盘焦点留在表单里，避免按 Tab 时误操作背后的完成和删除按钮。
+    const el = dialog.current!
+    el.showModal()
+    el.querySelector('input')?.focus()
+    return () => el.close()
+  }, [])
+  const [input, setInput] = useState(task?.title ?? '')
+  const [parsed, setParsed] = useState(() => parseTask(input))
+  // 编辑默认保留原文。「周五例会」这样的旧标题，只有用户主动选择识别时间才会被拆开。
+  const [literal, setLiteral] = useState(!!task)
+  // undefined 跟随原任务或识别结果，空字符串明确清空，其余是手选的本地时间。
   const [manual, setManual] = useState<string>()
   const [error, showError] = useState(false)
   const title = literal ? input.trim() : parsed.title
   const auto = !literal && !!parsed.due
-  const suggested = new Date(parsed.due)
+  const original = task?.due ?? 0
+  const suggestedTime = auto ? parsed.due : original
+  const suggested = new Date(suggestedTime)
   const due =
     manual ??
-    (auto
+    (suggestedTime
       ? localDay(suggested) + 'T' + pad(suggested.getHours()) + ':' + pad(suggested.getMinutes())
       : '')
   const issue = !literal && manual === undefined && parsed.issue
   const relative = auto && manual === undefined && !!parsed.delay
-  const timestamp =
-    manual !== undefined ? (manual ? new Date(manual).getTime() : 0) : auto ? parsed.due : 0
-  const past = !!due && !relative && (!timestamp || timestamp <= Date.now())
+  const timestamp = manual !== undefined ? (manual ? new Date(manual).getTime() : 0) : suggestedTime
+  // 日期控件只显示到分钟，未改期时保留原始毫秒值，过期任务也能直接改名。
+  const keepTime = !!task && manual === undefined && !auto
+  const past = !keepTime && !!due && !relative && (!timestamp || timestamp <= Date.now())
   function description() {
     if (manual !== undefined) return manual ? '已手动设置时间' : '不设提醒'
     if (!auto) return '不设提醒'
@@ -435,45 +459,48 @@ function NewTask({
     setInput(value)
     setParsed(parseTask(value))
     showError(false)
-    if (!value) setLiteral(false)
+    if (!value) setLiteral(!!task)
   }
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!title || issue) return
     // 相对时间从按下保存的瞬间开始算。比如输入“半小时后”再编辑五分钟，保存后仍会等满三十分钟。
     const at = relative ? Date.now() + parsed.delay : timestamp
-    if (due && (!at || at <= Date.now())) {
+    if (!keepTime && due && (!at || at <= Date.now())) {
       showError(true)
       return
     }
-    send('add', crypto.randomUUID(), { title, due: at })
+    if (task) send('editTask', task.id, keepTime ? { title } : { title, due: at })
+    else send('add', crypto.randomUUID(), { title, due: at })
     saved(title, at)
     close()
   }
   return (
-    <div
-      className="veil"
+    <dialog
+      ref={dialog}
+      aria-label={task ? '编辑任务' : '新任务'}
+      className="dialog task-dialog"
+      onCancel={close}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) close()
       }}
     >
-      <form role="dialog" aria-label="新任务" className="card dialog" onSubmit={submit}>
+      <form className="card" onSubmit={submit}>
         <div className="row">
-          <h2>添加任务</h2>
+          <h2>{task ? '编辑任务' : '添加任务'}</h2>
           <button type="button" onClick={close} aria-label="取消">
             <X size={20} />
           </button>
         </div>
         <div className="phrase">
           <input
-            autoFocus
             aria-label="任务内容"
             placeholder="试试「明天下午三点提醒我开会」"
             value={input}
             maxLength={80}
             onChange={(e) => change(e.target.value)}
           />
-          {!input && (
+          {!task && !input && (
             <div className="samples">
               {['半小时后取快递', '下周一早上九点开会'].map((s) => (
                 <button type="button" key={s} onClick={() => change(s)}>
@@ -482,17 +509,18 @@ function NewTask({
               ))}
             </div>
           )}
-          {(auto || parsed.issue || literal || title !== input.trim()) && (
+          {(parsed.due > 0 || parsed.issue || parsed.title !== input.trim()) && (
             <div className="suggestion" aria-live="polite">
               <Sparkles size={16} />
               <div>
                 <strong>{issue || title || '还需要写下任务内容'}</strong>
-                {!issue && <small>{description()}</small>}
+                {!issue && <small>{keepTime && original ? '保留原提醒时间' : description()}</small>}
               </div>
               <button
                 type="button"
                 onClick={() => {
                   setLiteral(!literal)
+                  if (task && literal) setManual(undefined)
                   showError(false)
                 }}
               >
@@ -506,17 +534,30 @@ function NewTask({
             <label htmlFor="task-time">
               {auto && manual === undefined ? '提醒时间（已识别）' : '提醒时间（可选）'}
             </label>
-            {manual !== undefined && auto && (
-              <button
-                type="button"
-                onClick={() => {
-                  setManual(undefined)
-                  showError(false)
-                }}
-              >
-                恢复识别时间
-              </button>
-            )}
+            <div className="task-time-actions">
+              {due && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManual('')
+                    showError(false)
+                  }}
+                >
+                  清空时间
+                </button>
+              )}
+              {manual !== undefined && (auto || (task && original > 0)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManual(undefined)
+                    showError(false)
+                  }}
+                >
+                  {auto ? '恢复识别时间' : '恢复原时间'}
+                </button>
+              )}
+            </div>
           </div>
           <input
             id="task-time"
@@ -534,11 +575,12 @@ function NewTask({
             这个时间已过，请选择未来的时间。
           </small>
         )}
+        {task?.done && !!due && <small>任务已完成，取消勾选后才会在新时间提醒。</small>}
         <button className="dark" disabled={!title || !!issue || past}>
-          保存任务
+          {task ? '保存修改' : '保存任务'}
         </button>
       </form>
-    </div>
+    </dialog>
   )
 }
 // 小窝用最新心情选一句回应，心情页按记录顺序展示历史。持久化的是表情索引，调整 moods 的顺序会影响旧记录。
@@ -824,7 +866,10 @@ function Panel() {
   const [page, go] = useState<Page>('home')
   const [report, select] = useState<Report | null>()
   const unread = useUnread()
-  const [modal, show] = useState(false)
+  // 只记正在编辑的 ID，每次从快照拿最新任务，桌宠上的推迟或完成会同步到表单。
+  const [modal, show] = useState<{ id?: string }>()
+  const { quiet, tasks } = useKuro()
+  const editing = modal?.id ? tasks.find((t) => t.id === modal.id) : undefined
   const [confirmation, confirmTask] = useState('')
   useEffect(() => {
     if (!confirmation) return
@@ -834,7 +879,6 @@ function Panel() {
   const [now, clock] = useState(new Date())
   const { pose, replay, play, mode, choose, touch, stroke, since } = usePose()
   const [seconds, count] = useState(0)
-  const { quiet } = useKuro()
   const h = now.getHours()
   const greeting =
     h < 5 ? '夜深啦' : h < 11 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好'
@@ -850,17 +894,10 @@ function Panel() {
       select(next)
       if (next) send('readMail', next.id)
       document.querySelector('.panel')?.scrollTo(0, 0)
-      show(false)
+      show(undefined)
       go(p)
     })
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') show(false)
-    }
-    window.addEventListener('keydown', key)
-    return () => {
-      clearInterval(timer)
-      window.removeEventListener('keydown', key)
-    }
+    return () => clearInterval(timer)
   }, [])
   useEffect(() => {
     if (!breathing) return
@@ -995,7 +1032,15 @@ function Panel() {
           </div>
         )}
         <div className="grid">
-          {(home || page === 'tasks') && <TaskList home={home} add={() => show(true)} />}
+          {(home || page === 'tasks') && (
+            <TaskList
+              home={home}
+              open={(id) => {
+                confirmTask('')
+                show({ id })
+              }}
+            />
+          )}
           {(home || page === 'mood') && (
             <MoodCard
               home={home}
@@ -1015,19 +1060,20 @@ function Panel() {
           {page === 'inbox' && <Inbox report={report} />}
         </div>
       </main>
-      {modal && (
-        <NewTask
-          close={() => show(false)}
+      {modal && (!modal.id || editing) && (
+        <TaskEditor
+          task={editing}
+          close={() => show(undefined)}
           saved={(title, due) => {
             if (home && due && localDay(new Date(due)) > localDay(new Date()))
-              confirmTask(title + ' · ' + when(due, true))
+              confirmTask((editing ? '已更新 ' : '已添加 ') + title + ' · ' + when(due, true))
           }}
         />
       )}
       {!modal && home && confirmation && (
         <div role="status" className="task-saved">
           <Check size={16} />
-          <span>已添加 {confirmation}</span>
+          <span>{confirmation}</span>
           <button
             onClick={() => {
               go('tasks')

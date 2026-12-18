@@ -221,3 +221,74 @@ test('每日换装默认开启，只保存开关，不影响任务和当前动�
   assert.equal(newCue(playing, off), undefined)
   assert.equal(update(off, { type: 'dailyOutfit', value: 'false' }), off)
 })
+
+test('编辑到期任务只改标题，保留原气泡和已响状态，关闭后不会重响', () => {
+  const due = tick(task(), 2000)
+  const renamed = update(due, { type: 'editTask', id: 'a', value: { title: ' 例会 ' } }, 3000)
+  assert.equal(due.tasks[0].title, '开会')
+  assert.deepEqual(renamed.tasks, [{ ...due.tasks[0], title: '例会' }])
+  assert.deepEqual(renamed.alerts, [{ id: 'a', title: '例会', task: true }])
+  assert.equal(newCue(due, renamed), undefined)
+  const dismissed = update(renamed, { type: 'dismiss', id: 'a' }, 3100)
+  const silent = update(
+    dismissed,
+    { type: 'editTask', id: 'a', value: { title: '改名', due: 2000 } },
+    3200,
+  )
+  assert.deepEqual(tick(silent, 4000).alerts, [])
+})
+
+test('改期撤掉旧气泡，仅在新时间提醒一次，清空后不再触发', () => {
+  const due = tick(update(task(), water, 0), 60000)
+  const edit = (s, at) =>
+    update(s, { type: 'editTask', id: 'a', value: { title: '周会', due: at } }, 61000)
+  const later = edit(due, 75000)
+  assert.deepEqual(
+    later.alerts.map((a) => a.id),
+    ['water'],
+  )
+  assert.equal(later.tasks[0].fired, false)
+  const before = tick(snapshot(later), 74999)
+  const after = tick(before, 75000)
+  assert.equal(newCue(before, after), 'task')
+  assert.deepEqual(
+    tick(after, 76000).alerts.map((a) => a.id),
+    ['water', 'a'],
+  )
+  const cleared = edit(due, 0)
+  assert.equal(cleared.tasks[0].due, 0)
+  assert.deepEqual(
+    tick(cleared, 75000).alerts.map((a) => a.id),
+    ['water'],
+  )
+})
+
+test('编辑保留推迟后的精确时间与完成状态，撤销完成才恢复未来提醒', () => {
+  const snoozed = update(tick(task(), 2000), { type: 'snooze', id: 'a' }, 2123)
+  const renamed = update(snoozed, { type: 'editTask', id: 'a', value: { title: '开晨会' } }, 4000)
+  assert.equal(renamed.tasks[0].due, 602123)
+  const done = update(renamed, { type: 'done', id: 'a' }, 4500)
+  const changed = update(
+    done,
+    { type: 'editTask', id: 'a', value: { title: '开会', due: 9000 } },
+    5000,
+  )
+  assert.deepEqual(changed.tasks, [{ id: 'a', title: '开会', due: 9000, done: true, fired: true }])
+  assert.equal(tick(changed, 9000).alerts.length, 0)
+  assert.equal(tick(update(changed, { type: 'done', id: 'a' }, 6000), 9000).alerts.length, 1)
+})
+
+test('拒绝空任务、非法时间、未知任务和无变化的编辑', () => {
+  const s = task()
+  for (const value of [
+    null,
+    {},
+    { title: ' ' },
+    { title: 'a'.repeat(81) },
+    { title: '开会' },
+    ...[null, -1, 1500, '3000', NaN, Infinity, 4000.5, 9e15].map((due) => ({ title: '修改', due })),
+  ]) {
+    assert.equal(update(s, { type: 'editTask', id: 'a', value }, 1500), s)
+  }
+  assert.equal(update(s, { type: 'editTask', id: 'missing', value: { title: '不存在' } }, 1500), s)
+})

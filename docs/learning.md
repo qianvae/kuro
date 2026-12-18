@@ -78,12 +78,12 @@ IPC 是进程间通信。小窝和透明桌宠加载同一个前端入口，各�
 
 | 顺序 | 在哪里找 | 阅读重点 |
 | --- | --- | --- |
-| 1 | [main.tsx](../src/main.tsx) 的 `NewTask` | `change` 做识别，`submit` 决定最终的提醒时间。手动清空时间和从未干预有不同含义。 |
+| 1 | [main.tsx](../src/main.tsx) 的 `TaskEditor` | `change` 做识别，`submit` 决定最终的提醒时间。手动清空时间和从未干预有不同含义。 |
 | 2 | [taskText.mjs](../src/taskText.mjs) 的 `parseTask` | 先提取日期，再遮住日期识别时刻。观察「周五9点」里的“五”为什么不会和 9 拼在一起。 |
 | 3 | [store.ts](../src/store.ts) 的 `send` | 把界面意图收成 `{ type, id, value }`。桌面版发给主进程，网页预览可以直接执行规则。 |
 | 4 | [preload.cjs](../desktop/preload.cjs) 的 `action` | `window.kuro` 的实际实现。把频道名 `action` 带到主进程里搜索。 |
 | 5 | [main.cjs](../desktop/main.cjs) 的 `commit` | 先调用规则函数，再根据引用是否变化决定保存和广播。这里的 `commit` 指应用状态更新。 |
-| 6 | [state.mjs](../desktop/state.mjs) 的 `update` | 对照 `add`、`tick`、`snooze`、`done` 四个分支，看任务和气泡怎样同步变化。 |
+| 6 | [state.mjs](../desktop/state.mjs) 的 `update` | 对照 `add`、`editTask`、`tick`、`snooze`、`done` 五个分支，看任务和气泡怎样同步变化。 |
 | 7 | [store.ts](../src/store.ts) 的 `receive` 与 `useKuro` | 收到快照后比较前后变化，再通知 React。普通组件无需自己建立 IPC 监听。 |
 | 8 | [main.tsx](../src/main.tsx) 的 `Alert` 和 `usePose` | 前者显示队首提醒，后者根据新出现的任务提醒或完成状态选择抬爪、庆祝。 |
 
@@ -96,6 +96,20 @@ IPC 是进程间通信。小窝和透明桌宠加载同一个前端入口，各�
 | `state.alerts` | 现在还有哪些提醒在等用户处理 | 关掉气泡会移除队列项，任务仍可保持未完成 |
 
 每次检查比较 `due <= now`。即使某一秒没有执行回调，后续检查仍能找到未投递的到期任务。关闭小窝通常只是隐藏窗口，主进程还在运行。真正退出后要等重新启动才能补查。
+
+### 只改标题时为什么省略提醒时间
+
+从 [TaskList](../src/main.tsx) 点一条任务，`Panel` 记住任务 ID，再从每次广播的快照中找到这条任务。`TaskEditor` 把标题输入和手动选择的时间保存在本地。按 Esc 关闭对话框时，草稿随组件一起销毁。
+
+设想你在小窝改标题时，大壮恰好弹出提醒，你点击了「10 分钟后」。这时桌宠已改变了主进程中的到期时间。如果把打开表单时的整条任务写回去，就会覆盖刚刚的推迟操作。为此，`editTask` 根据提交内容做三种处理。
+
+| 提交内容 | [update](../desktop/state.mjs) 的处理 |
+| --- | --- |
+| 只有 `title` | 保留主进程最新的提醒时间和已触发标记。若气泡还在队列里，同步更新文字。 |
+| `title` 和 `due: 0` | 取消提醒并清掉对应气泡，任务仍在清单中。 |
+| `title` 和新的未来时间戳 | 撤掉旧气泡，未完成任务等待新时间到达，已完成任务保持完成。 |
+
+运行 `npm run build` 后运行 `node tests/tasks-desktop.mjs`。这个[双窗口测试](../tests/tasks-desktop.mjs)会在临时档案里模拟上述推迟操作，并在重启后检查任务 ID、内容、时间和完成状态。
 
 ### 同一条任务为什么只响一次
 

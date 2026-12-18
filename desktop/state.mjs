@@ -142,6 +142,29 @@ export function update(state, action, now = Date.now()) {
       s.tasks.push({ id, title, due: value.due || 0, done: false, fired: false })
       break
     }
+    case 'editTask': {
+      const title = typeof value?.title === 'string' ? value.title.trim() : ''
+      if (!task || !title || title.length > 80) return state
+      // 省略 due 表示只改标题。用户编辑期间可能在桌宠气泡点过推迟，必须以主进程的最新时间为准。
+      const due = value.due === undefined ? task.due : value.due
+      if (due !== task.due) {
+        if (
+          due !== 0 &&
+          (!Number.isInteger(due) || due <= now || !Number.isFinite(new Date(due).getTime()))
+        )
+          return state
+        task.due = due
+        task.fired = task.done
+        clearAlert()
+      } else {
+        if (title === task.title) return state
+        // 保留队列位置和 fired，已弹出的任务只更新文字，避免重新响铃。
+        const alert = s.alerts.find((a) => a.id === id && a.task)
+        if (alert) alert.title = title
+      }
+      task.title = title
+      break
+    }
     case 'done':
       if (!task) return state
       task.done = !task.done
