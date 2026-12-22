@@ -77,12 +77,16 @@ export type State = {
   activity?: { name: Activity; since: number }
   tasks: Task[]
   moods: { mood: number; at: number }[]
-  alerts: { id: string; title: string; task: boolean }[]
+  alerts: { id: string; title: string; task: boolean; calendarStart?: number; canDelay?: boolean }[]
   reminders: Reminder[]
   dailyOutfit?: boolean
   weatherOutfit?: boolean
   festiveOutfit?: boolean
   birthday?: string
+  calendarEnabled?: boolean
+  calendarStatus?:
+    'off' | 'ready' | 'denied' | 'unrequested' | 'writeOnly' | 'loading' | 'missing' | 'error'
+  agenda?: { title: string; start: number; end: number; allDay: boolean }[]
   outfitForecast?: Forecast | null
   napMinutes?: number
   naturalRest?: 'drowsy' | 'sleep'

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>local.kuro.shiba.calendar</string>
+  <key>CFBundleName</key>
+  <string>大壮日历</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>在晨间简报展示日程，提前 10 分钟提醒。大壮只读取，不修改日历。</string>
+  <key>NSCalendarsUsageDescription</key>
+  <string>用于显示今日日程和提前提醒，大壮不会修改日历。</string>
+</dict>
+</plist>

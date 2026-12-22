@@ -7,12 +7,13 @@
   "main": "desktop/main.cjs",
   "type": "module",
   "scripts": {
+    "prestart": "node desktop/build-calendar.mjs",
     "start": "npm run build && electron .",
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "test": "node --test tests/*.test.mjs",
     "package:mac": "npm run build && node desktop/package.mjs",
-    "test:desktop": "npm run build && node tests/desktop.mjs && node tests/display-desktop.mjs && node tests/companion-desktop.mjs && node tests/tasks-desktop.mjs && node tests/briefing-desktop.mjs && node tests/touch-desktop.mjs && node tests/reminders-desktop.mjs && node tests/outfit-desktop.mjs && node tests/developer-desktop.mjs && node tests/codex-desktop.mjs",
+    "test:desktop": "npm run build && node tests/desktop.mjs && node tests/display-desktop.mjs && node tests/companion-desktop.mjs && node tests/tasks-desktop.mjs && node tests/briefing-desktop.mjs && node tests/calendar-desktop.mjs && node tests/touch-desktop.mjs && node tests/reminders-desktop.mjs && node tests/outfit-desktop.mjs && node tests/developer-desktop.mjs && node tests/codex-desktop.mjs",
     "format": "prettier --write src desktop tests vite.config.ts"
   },
   "dependencies": {

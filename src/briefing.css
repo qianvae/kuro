@@ -199,3 +199,17 @@
   -webkit-line-clamp: 3;
   overflow: hidden;
 }
+.agenda .item time {
+  min-width: 104px;
+  font-variant-numeric: tabular-nums;
+}
+.agenda .item b {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  color: #28705c;
+  background: #e2f4ec;
+}
+.agenda .item small {
+  color: var(--sub);
+}

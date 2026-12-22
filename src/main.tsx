@@ -108,7 +108,7 @@ function when(n: number, full = false) {
 function usePose() {
   const { quiet, activity, tasks, alerts, naturalRest } = useKuro()
   const lastTasks = useRef(tasks)
-  const alertId = alerts[0]?.task ? alerts[0].id : undefined
+  const alertId = alerts[0]?.task || alerts[0]?.calendarStart ? alerts[0].id : undefined
   const lastAlert = useRef(alertId)
   const mode = activity?.name ?? (quiet ? 'sleep' : 'idle')
   const [action, act] = useState<Pose | null>(null)
@@ -162,7 +162,32 @@ function usePose() {
 function Alert() {
   const { alerts, volume } = useKuro()
   if (!alerts.length) return null
-  const { id, title, task } = alerts[0]
+  const { id, title, task, calendarStart } = alerts[0]
+  if (calendarStart)
+    return (
+      <aside className="alert">
+        <strong>
+          <CalendarDays size={15} />
+          <span>
+            {when(calendarStart)} · {title}
+          </span>
+        </strong>
+        <div>
+          <button onClick={() => send('calendarDismiss', id)}>知道了</button>
+          {alerts[0].canDelay && (
+            <button onClick={() => send('calendarLater', id)}>5 分钟后</button>
+          )}
+          <button
+            onClick={() => {
+              send('calendarDismiss', id)
+              api?.page('morning')
+            }}
+          >
+            看日程
+          </button>
+        </div>
+      </aside>
+    )
   return (
     <aside className="alert">
       <strong>
@@ -818,6 +843,31 @@ function Settings({ now }: { now: Date }) {
             on={s.morning !== false}
             toggle={() => send('morning', undefined, s.morning === false)}
             label="晨间简报"
+          />
+        </div>
+      )}
+      {s.calendarStatus && (
+        <div className="item setting">
+          <CalendarDays />
+          <strong>Mac 日历</strong>
+          <span aria-live="polite">
+            {
+              {
+                off: '只读同步至简报，提前 10 分钟提醒',
+                loading: '正在连接，请在系统弹窗中选择…',
+                ready: '已连接 · 全天日程只在简报展示',
+                denied: '请在系统设置 → 隐私与安全性 → 日历中允许完全访问',
+                writeOnly: '仅添加权限无法读取，请允许完全访问',
+                unrequested: '关闭后重新开启以申请日历权限',
+                missing: '日历工具缺失，请安装命令行工具后重新构建',
+                error: '暂时无法读取日历，稍后自动重试',
+              }[s.calendarStatus]
+            }
+          </span>
+          <Toggle
+            label="Mac 日历"
+            on={!!s.calendarEnabled}
+            toggle={() => send('calendarEnabled', undefined, !s.calendarEnabled)}
           />
         </div>
       )}

@@ -39,6 +39,7 @@ async function start() {
   const { desktopMonitor } = await import('./codex-desktop.mjs')
   const { codexTasks } = await import('./codex-tasks.mjs')
   const { codexSetup, codexReceiver } = await import('./codex.mjs')
+  const { calendarMonitor, readCalendar } = await import('./calendar.mjs')
   const { mirrorMonitor } = await import('./display.mjs')
   const { loginItem } = await import('./login.mjs')
   const { morningAction, weatherService, forecastDate } = await import('./briefing.mjs')
@@ -214,7 +215,13 @@ async function start() {
   let nap
   function naturalRest() {
     if (state.quiet || (state.activity && state.activity.name !== 'idle')) return
-    if (state.alerts.length || state.morningUntil || codexTip || jobs[0]?.status === 'running')
+    if (
+      state.alerts.length ||
+      calendar.tip ||
+      state.morningUntil ||
+      codexTip ||
+      jobs[0]?.status === 'running'
+    )
       return
     return nap
   }
@@ -407,6 +414,22 @@ async function start() {
     codexListening = undefined
     clearCodex()
   }
+  // 只有手动开启时才允许请求日历权限。重启、定时刷新和唤醒都走只读查询。
+  const calendarTool = app.isPackaged
+    ? path.join(process.resourcesPath, 'KuroCalendar')
+    : path.join(__dirname, '../release/KuroCalendar')
+  const calendar = calendarMonitor(
+    (request) => readCalendar(calendarTool, request),
+    () => {
+      if (!quitting) broadcast()
+    },
+  )
+  // 日程排在已有提醒后面，沿用两个窗口的提醒 UI。系统日历信息不会进入任务存档。
+  function runtimeAlerts() {
+    const tip = calendar.tip
+    if (!tip || state.quiet || mirrorHidden()) return state.alerts
+    return [...state.alerts, tip]
+  }
   // 来自系统和收件箱的状态也只在运行时合并。
   // 项目目录仅供小窝展示。桌宠只收到不含项目名、路径和提交信息的庆祝信号。
   const view = (sender) => ({
@@ -415,6 +438,9 @@ async function start() {
     visible: state.visible && (sender === panel.webContents || !mirrorHidden()),
     mirrorStatus: mac ? mirrorStatus : undefined,
     mirrorHidden: mirrorHidden(),
+    alerts: runtimeAlerts(),
+    calendarStatus: mac ? calendar.status : undefined,
+    agenda: sender === panel.webContents && state.calendarEnabled ? calendar.today() : undefined,
     outfitForecast,
     naturalRest: naturalRest(),
     mail,
@@ -487,6 +513,8 @@ async function start() {
       clearTimeout(codexTimer)
       codexTip = undefined
     }
+    if (state.calendarEnabled !== previous.calendarEnabled)
+      calendar.enable(state.calendarEnabled, true)
     if (['dailyOutfit', 'weatherOutfit'].includes(action.type)) checkForecast(Date.now())
     if (state.size !== previous.size) {
       position()
@@ -633,6 +661,11 @@ async function start() {
   })
   ipcMain.on('action', (event, action) => {
     if (['developer', 'addProject', 'removeProject'].includes(action.type)) return
+    if (action.type === 'calendarEnabled' && (!mac || event.sender !== panel.webContents)) return
+    if (action.type === 'calendarDismiss' || action.type === 'calendarLater') {
+      calendar.acknowledge(action.id, action.type === 'calendarLater')
+      return
+    }
     if (action.type === 'codexDesktop') {
       if (
         event.sender !== panel.webContents ||
@@ -711,6 +744,7 @@ async function start() {
   refreshInbox(true)
   await Promise.all([panel.loadFile(index), pet.loadFile(index, { hash: 'pet' })])
   startCodex()
+  if (mac && state.calendarEnabled) calendar.enable(true)
   if (!startedAtLogin) open()
   if (mac && state.hideOnMirror) mirror.enable(true)
   syncPet()
@@ -721,6 +755,7 @@ async function start() {
   function tick() {
     const now = Date.now()
     checkForecast(now)
+    calendar.tick()
     try {
       const changed = fs.statSync(inbox).mtimeMs
       if (lastChange !== changed) {
@@ -774,9 +809,11 @@ async function start() {
     )
   }, 80)
   powerMonitor.on('resume', mirror.check)
+  powerMonitor.on('resume', () => calendar.tick(true))
   powerMonitor.on('resume', tick)
   powerMonitor.on('resume', () => refreshInbox())
   app.on('will-quit', () => {
+    calendar.stop()
     mirror.stop()
     clearInterval(timer)
     clearInterval(gazeTimer)

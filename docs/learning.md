@@ -189,6 +189,15 @@ scene 场景
 
 试着把 `wag - 0.84` 改成 `wag` 再点击尾巴。两个正弦值相减为零，仍能看到尾根摆动，卷起的部分会跟着整条尾巴一起转。改回原值后，再看看换向的一瞬间。
 
+### 从 Mac 日历到桌宠气泡
+
+1. 在 [设置](../src/main.tsx) 搜索 `calendarEnabled`。只有小窝主动打开开关时，[主进程](../desktop/main.cjs) 才传入 `--request`。重启、唤醒和每分钟刷新传入 `--read`，不会再主动申请权限。
+2. [编译脚本](../desktop/build-calendar.mjs) 把 [Swift 查询工具](../native/Calendar.swift) 和[权限说明](../native/Calendar.plist) 编译成本地程序。[打包脚本](../desktop/package.mjs) 把它放在应用 Resources 目录。Swift 使用 EventKit 取当天事件，排除已取消和本人拒绝的邀请。午夜前还多取未来十分钟，便于提前提醒。
+3. [日程模块](../desktop/calendar.mjs) 用事件标识和开始时间区分重复日程。在 `tick` 中观察提醒窗口如何随时间移动。关闭开关会清空数据、改变 `generation`，这样旧查询就算随后才返回，也会被丢弃。
+4. [简报](../src/Briefing.tsx) 读取小窝专属的 `agenda`。主进程只在 `view` 里把临时提醒拼到队尾，两个窗口共享同一条提醒。点击「知道了」只更新内存，写入磁盘的仍是原本的任务和用户偏好。
+
+运行 `node --test tests/calendar.test.mjs` 验证延后、改期和跨午夜。构建后运行 `node tests/calendar-desktop.mjs`，这个[桌面测试](../tests/calendar-desktop.mjs) 只在自己的进程模拟日历工具结果，检查同步开关、提醒和存档。运行 `release/KuroCalendar --status` 只查看权限状态，不读取日程。
+
 ### 日期、天气和节日怎样决定今天穿哪件
 
 1. [Puppy.tsx](../src/Puppy.tsx) 在可见的每一帧读取本地日期。[wardrobe.ts](../src/wardrobe.ts) 的 `outfitFor` 用 `getDay()` 查表，周日是下标 0，周一是 1。先读 [life.mjs](../desktop/life.mjs) 的 `occasion`，按生日、节日、天气、星期依次选择。农历转换只在换日时执行一次。[主进程](../desktop/main.cjs) 的 `checkForecast` 复用晨报缓存，把 `outfitForecast` 同步给两个窗口。预报不会进入存档。

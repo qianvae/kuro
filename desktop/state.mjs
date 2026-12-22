@@ -25,6 +25,8 @@ export function newCue(previous, next) {
   if (next.mirrorHidden || next.quiet || next.sound === false) return
   if (next.alerts.some((a) => a.task && !previous.alerts.some((old) => old.id === a.id)))
     return 'task'
+  // 日程只存在于运行时的提醒队列，排到队首时才响一次。
+  if (next.alerts[0]?.calendarStart && next.alerts[0].id !== previous.alerts[0]?.id) return 'task'
   if (next.codexTip && next.codexTip.at !== previous.codexTip?.at) return 'mail'
   if (next.morningUntil && !previous.morningUntil) return 'mail'
   if (next.mail?.length) {
@@ -49,6 +51,7 @@ export function initial() {
     projects: [],
     dailyOutfit: true,
     weatherOutfit: true,
+    calendarEnabled: false,
     festiveOutfit: true,
     napMinutes: defaultNap,
     quiet: false,
@@ -126,6 +129,7 @@ export function update(state, action, now = Date.now()) {
       if (!validBirthday(value)) return state
       s.birthday = value
       break
+    case 'calendarEnabled':
     case 'weatherOutfit':
     case 'festiveOutfit':
       if (typeof value !== 'boolean') return state

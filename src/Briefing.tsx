@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   BriefcaseBusiness,
   Check,
+  CalendarDays,
   ChevronRight,
   Cloud,
   CloudRain,
@@ -188,6 +189,40 @@ export function Briefing({ now, home, tasks }: { now: Date; home: () => void; ta
         </div>
         <Weather day={day} />
       </div>
+      {state.calendarEnabled && (
+        <section className="brief-block agenda">
+          <h3>
+            <CalendarDays size={19} />
+            今日日程<span className="count">{state.agenda?.length ?? 0}</span>
+          </h3>
+          {state.calendarStatus !== 'ready' ? (
+            <p>
+              {state.calendarStatus === 'loading'
+                ? '正在读取日历…'
+                : '日历暂不可用，请检查陪伴设置中的 Mac 日历。'}
+            </p>
+          ) : !state.agenda?.length ? (
+            <p>今天没有日程。</p>
+          ) : (
+            state.agenda.map(({ title, start, end, allDay }, index) => {
+              const active = !allDay && start <= +now && +now < end
+              // 跨天事件写出真实月日，长假或多日会议的结束日期可能远在明天之后。
+              const stamp = (at: number) =>
+                dayKey(new Date(at)) === day
+                  ? time(at)
+                  : dayKey(new Date(at)).slice(5) + ' ' + time(at)
+              const label = allDay ? '全天' : stamp(start) + ' – ' + stamp(end)
+              return (
+                <div key={index} className="item">
+                  <time>{label}</time>
+                  <span>{title}</span>
+                  {active ? <b>进行中</b> : end <= +now && <small>已结束</small>}
+                </div>
+              )
+            })
+          )}
+        </section>
+      )}
       <div className="brief-content">
         <section className="brief-block brief-tasks">
           <h3>
