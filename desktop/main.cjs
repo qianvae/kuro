@@ -41,8 +41,44 @@ async function start() {
   const { codexSetup, codexReceiver } = await import('./codex.mjs')
   const { mirrorMonitor } = await import('./display.mjs')
   const { loginItem } = await import('./login.mjs')
-  const { morningAction, weatherService } = await import('./briefing.mjs')
+  const { morningAction, weatherService, forecastDate } = await import('./briefing.mjs')
   const weather = weatherService((url, options) => net.fetch(url, options))
+  // 天气穿搭和手动打开简报共用同一个缓存及在途请求。只广播结果，不写入个人存档。
+  let outfitForecast,
+    nextForecast = 0,
+    pendingForecast
+  function needsWeather() {
+    return state.dailyOutfit !== false && state.weatherOutfit !== false
+  }
+  async function queryForecast() {
+    const result = await weather()
+    if (!quitting && needsWeather() && result !== outfitForecast) {
+      outfitForecast = result
+      broadcast()
+    }
+    return result
+  }
+  function checkForecast(now) {
+    if (!needsWeather()) {
+      outfitForecast = undefined
+      nextForecast = 0
+      return
+    }
+    if (pendingForecast || now < nextForecast) return
+    if (outfitForecast && outfitForecast.date !== forecastDate.format(now)) {
+      outfitForecast = undefined
+      broadcast()
+    }
+    // 最晚在北京时间次日零点换预报。断网时 15 分钟后再试，避免每秒轮询网络。
+    pendingForecast = queryForecast().then((result) => {
+      const at = Date.now()
+      const midnight = Date.parse(forecastDate.format(at) + 'T00:00:00+08:00') + 86400000
+      nextForecast = needsWeather()
+        ? Math.min(midnight, result && !result.stale ? result.at + 3600000 : at + 900000)
+        : 0
+      pendingForecast = undefined
+    })
+  }
   const login = loginItem(app)
   let loginStatus = login?.read()
   const startedAtLogin = loginStatus?.atLogin
@@ -379,6 +415,7 @@ async function start() {
     visible: state.visible && (sender === panel.webContents || !mirrorHidden()),
     mirrorStatus: mac ? mirrorStatus : undefined,
     mirrorHidden: mirrorHidden(),
+    outfitForecast,
     naturalRest: naturalRest(),
     mail,
     loginStatus,
@@ -450,6 +487,7 @@ async function start() {
       clearTimeout(codexTimer)
       codexTip = undefined
     }
+    if (['dailyOutfit', 'weatherOutfit'].includes(action.type)) checkForecast(Date.now())
     if (state.size !== previous.size) {
       position()
       remember()
@@ -489,7 +527,8 @@ async function start() {
     }
   })
   ipcMain.handle('weather', (event) => {
-    if (event.sender === panel.webContents || event.sender === pet.webContents) return weather()
+    if (event.sender === panel.webContents || event.sender === pet.webContents)
+      return queryForecast()
     return null
   })
   ipcMain.on('forecastSource', (event) => {
@@ -681,6 +720,7 @@ async function start() {
   // 每秒和唤醒时都走这条路径。时钟只负责触发检查，到期判断使用绝对时间，休眠时漏掉几次回调也能补查。
   function tick() {
     const now = Date.now()
+    checkForecast(now)
     try {
       const changed = fs.statSync(inbox).mtimeMs
       if (lastChange !== changed) {

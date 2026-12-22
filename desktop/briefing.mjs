@@ -88,7 +88,7 @@ const forecastUrl =
     timezone: 'Asia/Shanghai',
     forecast_days: '1',
   })
-const forecastDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
+export const forecastDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
 export function parseWeather(daily, now) {
   const date = daily?.time?.[0]
   const code = daily?.weather_code?.[0]

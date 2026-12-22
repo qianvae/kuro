@@ -1,5 +1,7 @@
 /** 每日衣橱。款式表决定今天穿哪一件，版型和头饰负责把这套衣服穿到已有骨架上。 */
 import * as T from 'three'
+import { occasion } from '../desktop/life.mjs'
+import type { State } from './store'
 import { disposeMeshes, group, oval, shape } from './mesh'
 
 const cream = '#fff4db'
@@ -16,10 +18,20 @@ const week = [
   { name: '棒球外套', hat: 'cap', pattern: 'sport', base: '#2765ac', trim: cream },
   { name: '草莓格子衫', hat: 'bow', pattern: 'check', base: '#fff1d3', trim: '#df3b49' },
 ] as const
-type Outfit = (typeof week)[number]
-
-export function outfitFor(date: Date, enabled = true) {
-  return enabled ? week[date.getDay()] : undefined
+// 新款式也复用固定引用。天气刷新后若只是温度变化，无需重建衣片或纹理。
+const special = {
+  rain: week[3],
+  cold: { ...week[4], name: '暖绒围巾', base: '#28577a', trim: '#fff2ce', hat: 'scarf' },
+  hot: { ...week[5], name: '海盐冰沙衫', base: '#3fb8b0', pattern: 'stripe' },
+  christmas: { ...week[4], name: '驯鹿雪花衫', hat: 'deer' },
+  spring: { ...week[3], name: '如意唐装', hat: 'lucky', base: '#c92128', trim: '#ffce63' },
+  birthday: { ...week[0], name: '生日派对装', hat: 'party', base: '#9873d6', trim: '#fff0a3' },
+} as const
+type Outfit = (typeof week)[number] | (typeof special)[keyof typeof special]
+export function outfitFor(date: Date, state: State) {
+  const key = occasion(date, state)
+  if (key === 'collar') return
+  return key === 'weekday' ? week[date.getDay()] : special[key]
 }
 
 // 画一块可平铺的方形布料。重复次数按衣片周长和高度设置，让袖口与胸口的花纹大小接近。
@@ -152,6 +164,41 @@ function accessory(head: T.Group, { hat, base, trim }: Outfit) {
   const top = group(head, -0.065, 0.733, 0.135)
   top.rotation.set(0.21, 0, 0.14)
   switch (hat) {
+    case 'scarf':
+      // 围巾固定在胸口，头部不加饰物。
+      break
+    case 'deer':
+      top.position.x = 0
+      top.rotation.z = 0
+      oval(top, '#237354', 0, 0.015, 0, 0.43, 0.075, 0.2)
+      for (const side of [-1, 1]) {
+        const horn = group(top, 0.2 * side, 0.02, 0)
+        horn.rotation.z = -side * 0.32
+        oval(horn, '#c57a39', 0, 0.16, 0, 0.052, 0.22, 0.05)
+        oval(horn, '#c57a39', side * 0.066, 0.14, 0, 0.045, 0.135, 0.048).rotation.z = -side * 0.84
+        oval(horn, '#c57a39', -side * 0.06, 0.24, 0, 0.041, 0.112, 0.045).rotation.z = side * 0.8
+        oval(horn, cherry, 0, 0.035, 0.13, 0.067, 0.067, 0.065, 0.26)
+      }
+      break
+    case 'lucky':
+      oval(top, base, 0, 0.058, 0, 0.36, 0.232, 0.32)
+      oval(top, '#4c1e28', 0, 0.012, 0, 0.39, 0.08, 0.35)
+      oval(top, trim, 0, 0.276, 0, 0.079, 0.064, 0.079, 0.45)
+      oval(top, trim, 0, 0.055, 0.344, 0.079, 0.079, 0.021, 0.45)
+      oval(top, base, 0, 0.055, 0.366, 0.044, 0.044, 0.012)
+      break
+    case 'party':
+      top.rotation.z = 0.24
+      shape(top, new T.ConeGeometry(0.248, 0.43, 40), base, 0, 0.19, 0)
+      oval(top, trim, 0, 0, 0, 0.269, 0.051, 0.266)
+      oval(top, trim, 0, 0.413, 0, 0.074, 0.074, 0.074)
+      for (const [x, y, z] of [
+        [0, 0.22, 0.106],
+        [-0.088, 0.097, 0.15],
+        [0.088, 0.097, 0.15],
+      ])
+        oval(top, cream, x, y, z, 0.037, 0.037, 0.024)
+      break
     case 'beret':
       oval(top, '#942330', 0, 0, 0, 0.347, 0.085, 0.32)
       oval(top, cherry, -0.05, 0.108, 0, 0.431, 0.152, 0.386)
@@ -251,6 +298,28 @@ export function wardrobe(
       const cloth = fabric(next)
       const body = group(chest)
       garment(body, next, cloth, false)
+      if (next.hat === 'scarf') {
+        // 两圈围巾和垂下的流苏跟着躯干，不会随歪头或送信遮住嘴。
+        for (const y of [0.29, 0.415]) {
+          const loop = shape(body, new T.TorusGeometry(0.587, 0.102, 16, 56), cherry, 0, y, 0.106)
+          loop.rotation.x = Math.PI / 2
+        }
+        const end = group(body, -0.285, 0.1, 0.7)
+        end.rotation.z = -0.33
+        oval(end, cherry, 0, 0, 0, 0.134, 0.274, 0.067)
+        for (let i = -2; i <= 2; i++) oval(end, cream, 0.035 * i, -0.248, 0, 0.016, 0.067, 0.02)
+      }
+      if (next.hat === 'lucky') {
+        // 三排金色盘扣沿前襟向下，给原有的吊牌留出位置。
+        for (const [y, z] of [
+          [0.14, 0.706],
+          [-0.03, 0.653],
+          [-0.19, 0.578],
+        ]) {
+          oval(body, next.trim, 0, y, z, 0.145, 0.018, 0.022)
+          for (const side of [-1, 1]) oval(body, next.trim, 0.113 * side, y, z, 0.039, 0.037, 0.027)
+        }
+      }
       if (next.hat === 'rain' || next.hat === 'cap') {
         // 前襟沿胸部斜面排列，给项圈吊牌留出空间。
         for (const [y, z] of [

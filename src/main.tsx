@@ -7,6 +7,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   Bell,
   Cast,
+  Cake,
+  CloudSun,
   Fullscreen,
   BookHeart,
   CalendarDays,
@@ -729,10 +731,47 @@ function Reminders() {
     </section>
   )
 }
+// 公历生日允许留空。月日分开选择，切换月份时把超出的日期收回到当月最后一天。
+function Birthday() {
+  const { birthday = '' } = useKuro()
+  const [month, day] = birthday.split('-').map(Number)
+  function set(m: number, d: number) {
+    const last = new Date(2000, m, 0).getDate()
+    send(
+      'birthday',
+      undefined,
+      m ? [m, Math.min(d || 1, last)].map((x) => String(x).padStart(2, '0')).join('-') : '',
+    )
+  }
+  return (
+    <div className="item setting">
+      <Cake />
+      <strong>我的生日</strong>
+      <span>选填，只在本机保存月日</span>
+      <select aria-label="生日月份" value={month || 0} onChange={(e) => set(+e.target.value, day)}>
+        <option value={0}>未设置</option>
+        {Array.from({ length: 12 }, (_, i) => (
+          <option key={i} value={i + 1}>
+            {i + 1} 月
+          </option>
+        ))}
+      </select>
+      {month > 0 && (
+        <select aria-label="生日日期" value={day} onChange={(e) => set(month, +e.target.value)}>
+          {Array.from({ length: new Date(2000, month, 0).getDate() }, (_, i) => (
+            <option key={i} value={i + 1}>
+              {i + 1} 日
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  )
+}
 // 普通偏好由共享状态管理。开机自启的读写要经过系统 API，界面显示的是主进程读回的 loginStatus。
 function Settings({ now }: { now: Date }) {
   const s = useKuro()
-  const outfit = outfitFor(now, s.dailyOutfit)
+  const outfit = outfitFor(now, s)
   const volume = s.volume ?? defaultVolume
   return (
     <section className="card">
@@ -785,13 +824,44 @@ function Settings({ now }: { now: Date }) {
       <div className="item setting">
         <Shirt />
         <strong>每日换装</strong>
-        <span>{outfit ? '今天穿' + outfit.name + '，零点自动换装' : '保留大壮的红项圈造型'}</span>
+        <span>{outfit ? '今天穿' + outfit.name : '保留大壮的红项圈造型'}</span>
         <Toggle
           on={!!outfit}
           toggle={() => send('dailyOutfit', undefined, !outfit)}
           label="每日换装"
         />
       </div>
+      {outfit && (
+        <>
+          {api && (
+            <div className="item setting">
+              <CloudSun />
+              <strong>天气穿搭</strong>
+              <span>
+                {s.weatherOutfit !== false && s.outfitForecast
+                  ? `北京 · ${s.outfitForecast.condition} · ${s.outfitForecast.low}～${s.outfitForecast.high}°C${s.outfitForecast.stale ? '（缓存）' : ''}`
+                  : '跟随北京预报，离线时按星期换装'}
+              </span>
+              <Toggle
+                on={s.weatherOutfit !== false}
+                toggle={() => send('weatherOutfit', undefined, s.weatherOutfit === false)}
+                label="天气穿搭"
+              />
+            </div>
+          )}
+          <div className="item setting">
+            <Sparkles />
+            <strong>节日限定</strong>
+            <span>春节穿唐装，圣诞戴鹿角，生日戴派对帽</span>
+            <Toggle
+              on={s.festiveOutfit !== false}
+              toggle={() => send('festiveOutfit', undefined, s.festiveOutfit === false)}
+              label="节日限定"
+            />
+          </div>
+          {s.festiveOutfit !== false && <Birthday />}
+        </>
+      )}
       {api && (
         <div className="item setting">
           <MoonStar />

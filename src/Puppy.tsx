@@ -109,24 +109,24 @@ export function Puppy({
   } | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [unsupported, setUnsupported] = useState(false)
+  const preferences = useKuro()
   const {
     quiet,
     mail = [],
     readMail = [],
-    dailyOutfit,
     codexWork,
     naturalRest,
     alerts,
     morningUntil,
-  } = useKuro()
+  } = preferences
   // 工作状态只接管闲置姿势。抱抱、拖动、睡觉等动作结束后，自动恢复当前任务对应的道具。
   if (pose === 'idle' && !quiet && !alerts.length && !morningUntil) {
     if (codexWork === 'running') pose = 'typing'
     // 只覆盖空闲画面，送信、提醒和用户主动交互仍能抢先播放。
     else if (naturalRest) pose = naturalRest
   }
-  const autoDress = useRef(dailyOutfit)
-  autoDress.current = dailyOutfit
+  const autoDress = useRef(preferences)
+  autoDress.current = preferences
   const unread = useRef(false)
   unread.current = mail.some((letter) => !readMail.includes(letter.id))
   const peaceful = useRef(quiet)
@@ -237,9 +237,14 @@ export function Puppy({
           idle,
           now - sample < 95 ? speed : 0,
           unread.current,
+          outfit?.name === '海盐冰沙衫',
         )
         renderer.render(scene, camera)
-        map.project(camera, !!outfit && ['beret', 'rain', 'pom', 'cap'].includes(outfit.hat))
+        map.project(
+          camera,
+          !!outfit &&
+            ['beret', 'rain', 'pom', 'cap', 'deer', 'lucky', 'party'].includes(outfit.hat),
+        )
         refresh.current?.()
       }
       // 交互和过渡期更频繁地绘制，静止、睡觉和隐藏时降低频率。实际帧间隔还包含绘制时间，动作进度仍按时间计算。

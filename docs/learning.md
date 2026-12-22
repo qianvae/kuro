@@ -189,14 +189,14 @@ scene 场景
 
 试着把 `wag - 0.84` 改成 `wag` 再点击尾巴。两个正弦值相减为零，仍能看到尾根摆动，卷起的部分会跟着整条尾巴一起转。改回原值后，再看看换向的一瞬间。
 
-### 每日换装为什么不需要定时任务
+### 日期、天气和节日怎样决定今天穿哪件
 
-1. [Puppy.tsx](../src/Puppy.tsx) 在可见的每一帧读取本地日期。[wardrobe.ts](../src/wardrobe.ts) 的 `outfitFor` 用 `getDay()` 查表，周日是下标 0，周一是 1。两个窗口只需要共享 `dailyOutfit` 开关，旧存档没有这个字段时默认开启。
+1. [Puppy.tsx](../src/Puppy.tsx) 在可见的每一帧读取本地日期。[wardrobe.ts](../src/wardrobe.ts) 的 `outfitFor` 用 `getDay()` 查表，周日是下标 0，周一是 1。先读 [life.mjs](../desktop/life.mjs) 的 `occasion`，按生日、节日、天气、星期依次选择。农历转换只在换日时执行一次。[主进程](../desktop/main.cjs) 的 `checkForecast` 复用晨报缓存，把 `outfitForecast` 同步给两个窗口。预报不会进入存档。
 2. `week` 里的每一套衣服都是固定对象。`wardrobe` 返回的 `dress` 记住上次的对象，同款直接返回。这样，唤醒后可以一次跳过好几天，平时也无需为每一帧重画布料。
 3. `fabric` 画一小块纹样，`garment` 把一列半径和高度围绕竖轴旋转成衣片，再用 UV 坐标重复铺上纹样。试着改一下条纹的宽度，观察衣身和两只袖子的变化。
 4. 衣片分别挂在胸部和两条前腿下。抬爪时，袖子会跟着肩膀转动。换装时只移走衣片和头饰，用 [mesh.ts](../src/mesh.ts) 的 `disposeMeshes` 释放旧的几何体、贴图和材质。原有骨架、爪印吊牌和未读红点都保留。
 
-先运行 `npm run build`，再运行 `node tests/outfit-desktop.mjs`。[这个测试](../tests/outfit-desktop.mjs) 只修改测试窗口的时钟，检查七天搭配、跨周换装和关闭开关后的表现。终端最后会输出临时目录，里面的图片 0 到 6 依次对应周一到周日。
+先运行 `npm run build`，再运行 `node tests/outfit-desktop.mjs`。[这个测试](../tests/outfit-desktop.mjs) 用临时时钟和模拟预报检查七天轮换、节日、生日与天气搭配。运行 `node --test tests/life.test.mjs` 可单独验证温度边界和农历日期。终端最后会输出临时目录，里面的图片 0 到 6 依次对应周一到周日。
 
 ## 第五课　点一下左爪，为什么能握手
 

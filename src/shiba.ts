@@ -311,11 +311,13 @@ function muzzle(head: T.Group) {
     0.009,
   )
   seam.scale.x = 0.82
-  function moveJaw(retracted: number, t: number, yawn: number) {
+  function moveJaw(retracted: number, t: number, yawn: number, hot: boolean) {
     mouth.morphTargetInfluences![1] = yawn * (1 - retracted)
     tongue.rotation.x = 0.28 + 0.68 * yawn
     mouth.morphTargetInfluences![0] = retracted
-    tongue.scale.y = (0.91 + 0.054 * Math.sin(t * 7)) * (1 - retracted)
+    // 热天闲坐时吐舌更明显，睡觉、叼信和打哈欠仍由原有的闭嘴权重与下颌控制。
+    tongue.scale.y =
+      (hot ? 1.14 + 0.12 * Math.sin(t * 11) : 0.91 + 0.054 * Math.sin(t * 7)) * (1 - retracted)
     tongue.visible = retracted < 0.96
     tongue.position.y = -0.457 + 0.069 * retracted - 0.14 * yawn
     tongue.position.z = front(0, -0.401) + 0.021 - 0.1 * retracted - 0.17 * yawn
@@ -575,6 +577,7 @@ export function makeShiba(scene: T.Scene) {
     habit?: ReturnType<ReturnType<typeof idleClock>>,
     speed = 0,
     unread = false,
+    hot = false,
   ) {
     // t、elapsed 和 dt 的单位都是秒，分别表示页面计时、当前动作进度和帧间隔。
     // 限制单步跨度，避免窗口长时间隐藏后，一帧就把所有弹簧和姿势过渡推进很远。
@@ -809,7 +812,12 @@ export function makeShiba(scene: T.Scene) {
     const call = notice * (g(elapsed - 0.45, 0.13) + g(elapsed - 0.92, 0.13))
     // 低头前收好舌头，抬头后再伸出，避免从上方看见舌头穿过下唇。
     const sneeze = Math.min(1, touch.inhale + touch.achoo)
-    moveJaw(Math.max(retracted, mail, sneeze), t, Math.max(yawn, call * 0.65))
+    moveJaw(
+      Math.max(retracted, mail, sneeze),
+      t,
+      Math.max(yawn, call * 0.65),
+      hot && pose === 'idle' && !habit,
+    )
     showPost(parcel, unread, t, mail, bound)
     tag.rotation.z =
       0.77 * sway +

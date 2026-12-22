@@ -7,7 +7,14 @@ import assert from 'node:assert/strict'
 import { initial } from '../desktop/state.mjs'
 
 const profile = mkdtempSync(join(tmpdir(), 'kuro-outfit-'))
-const legacy = { ...initial(), sound: false, quiet: true, morning: false }
+const legacy = {
+  ...initial(),
+  weatherOutfit: false,
+  festiveOutfit: false,
+  sound: false,
+  quiet: true,
+  morning: false,
+}
 delete legacy.dailyOutfit
 writeFileSync(join(profile, 'companion.json'), JSON.stringify(legacy))
 const app = await electron.launch({
@@ -57,6 +64,38 @@ try {
   await toggle.click()
   await home.getByRole('button', { name: '小窝', exact: true }).click()
   await check(week[0])
+  // 测试档关闭网络穿搭，先校验周轮换，再给两个绘图窗口同时注入相同的预报。
+  await home.getByRole('button', { name: '设置', exact: true }).click()
+  await home.getByRole('switch', { name: '节日限定' }).click()
+  await home.getByLabel('生日月份').selectOption('12')
+  await home.getByLabel('生日日期').selectOption('21')
+  await home.getByRole('button', { name: '小窝', exact: true }).click()
+  await check('生日派对装')
+  await canvas.screenshot({ path: join(profile, 'birthday.png') })
+  for (const [d, name, id] of [
+    [new Date(2026, 11, 25), '驯鹿雪花衫', 'deer'],
+    [new Date(2026, 1, 17), '如意唐装', 'spring'],
+  ]) {
+    await clock(d)
+    await check(name)
+    await canvas.screenshot({ path: join(profile, id + '.png') })
+  }
+  await clock(new Date(2026, 11, 16))
+  const state = await home.evaluate(() => window.kuro.read())
+  for (const [condition, high, name, id] of [
+    ['小雪', 3, '暖绒围巾', 'scarf'],
+    ['晴', 33, '海盐冰沙衫', 'summer'],
+    ['大雨', 26, '柠檬小雨衣', 'rain'],
+  ]) {
+    await app.evaluate(
+      ({ BrowserWindow }, value) => {
+        for (const win of BrowserWindow.getAllWindows()) win.webContents.send('state', value)
+      },
+      { ...state, weatherOutfit: true, outfitForecast: { condition, high } },
+    )
+    await check(name)
+    await canvas.screenshot({ path: join(profile, id + '.png') })
+  }
   console.log('Daily outfits passed', profile)
 } finally {
   await app.close()

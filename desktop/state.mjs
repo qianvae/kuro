@@ -2,6 +2,7 @@
  * 桌面版和网页预览共用的业务规则。可以把 update 当作一个 reducer，输入旧状态、动作和当前时间，返回下一份状态。
  * 这里不调用 Electron、React 或文件系统。测试可以直接传入某个时刻，验证一小时后的行为。
  */
+import { validBirthday } from './life.mjs'
 import { dayKey, morningAction, validMorning } from './briefing.mjs'
 
 export const petName = '大壮'
@@ -47,6 +48,8 @@ export function initial() {
     developer: false,
     projects: [],
     dailyOutfit: true,
+    weatherOutfit: true,
+    festiveOutfit: true,
     napMinutes: defaultNap,
     quiet: false,
     sound: true,
@@ -118,6 +121,15 @@ export function update(state, action, now = Date.now()) {
     case 'removeProject':
       if (!s.projects?.includes(value)) return state
       s.projects = s.projects.filter((folder) => folder !== value)
+      break
+    case 'birthday':
+      if (!validBirthday(value)) return state
+      s.birthday = value
+      break
+    case 'weatherOutfit':
+    case 'festiveOutfit':
+      if (typeof value !== 'boolean') return state
+      s[type] = value
       break
     case 'dailyOutfit':
       if (typeof value !== 'boolean') return state

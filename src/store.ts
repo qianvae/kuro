@@ -80,6 +80,10 @@ export type State = {
   alerts: { id: string; title: string; task: boolean }[]
   reminders: Reminder[]
   dailyOutfit?: boolean
+  weatherOutfit?: boolean
+  festiveOutfit?: boolean
+  birthday?: string
+  outfitForecast?: Forecast | null
   napMinutes?: number
   naturalRest?: 'drowsy' | 'sleep'
   quiet: boolean
