@@ -11,7 +11,7 @@ export function dayKey(date) {
 }
 
 // 提醒按 Mac 本地日历计时。检查是否进入可投递的时间段，允许错过整点的电脑在上午唤醒后补发。
-export function morningAction(state, now) {
+export function morningAction(state, now, blocked = false) {
   const date = new Date(now)
   const day = dayKey(date)
   const time = pad(date.getHours()) + ':' + pad(date.getMinutes())
@@ -21,12 +21,16 @@ export function morningAction(state, now) {
     state.visible &&
     time < '12:00' &&
     time >= (state.morningTime ?? defaultMorning)
-  // 已有气泡时先处理关闭。即使跨天或切换了开关，也不会同时创建第二个气泡。
-  if (state.morningUntil) {
-    if (!available || state.morningDay !== day || now >= state.morningUntil) return 'closeMorning'
+  // 主进程补充日历尚未就绪、会前气泡和投屏等临时条件，不能把这些内容塞进任务存档。
+  const busy = blocked || state.alerts.length > 0
+  if (state.morningUntil || state.morningRemaining) {
+    if (!available || state.morningDay !== day) return 'closeMorning'
+    if (state.morningUntil && now >= state.morningUntil) return 'closeMorning'
+    if (state.morningUntil && busy) return 'pauseMorning'
+    if (state.morningRemaining && !busy) return 'resumeMorning'
     return
   }
-  if (available && state.morningDay !== day && !state.alerts.length) return 'showMorning'
+  if (available && state.morningDay !== day && !busy) return 'showMorning'
 }
 
 // 把明天本地零点作为不包含的上界，覆盖今天最后一毫秒。未定时任务也保留，排序时放在有时间的任务后面。

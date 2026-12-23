@@ -5,12 +5,12 @@ import { dayKey } from './briefing.mjs'
 
 const minute = 60000
 
-export function readCalendar(tool, request) {
+export function readCalendar(tool, request, signal) {
   return new Promise((resolve) => {
     childProcess.execFile(
       tool,
       [request ? '--request' : '--read'],
-      { timeout: request ? 120000 : 15000, maxBuffer: 2 * 1024 * 1024 },
+      { signal, timeout: request ? 120000 : 15000, maxBuffer: 2 * 1024 * 1024 },
       (error, stdout) => {
         if (error) return resolve({ status: error.code === 'ENOENT' ? 'missing' : 'error' })
         try {
@@ -46,15 +46,17 @@ export function eventsFrom(rows) {
 
 // 时钟由主进程现有的 tick 推进，原生日历每分钟最多查一次。
 // check 每秒只比较时间，不为每个会议单独创建计时器。
-export function calendarMonitor(read, onChange, clock = Date.now) {
+export function calendarMonitor(read, onChange, clock = () => Date.now()) {
   let events = [],
     status = 'off',
-    generation = 0,
-    pending = false,
+    pending,
+    sleeping = false,
     next = 0,
     day,
     tip
   const handled = new Map()
+  // 点击用的 token 随气泡切换而变，响铃则按事件实例去重。仅保留未开始的记录。
+  const announced = new Map()
   let token = 0,
     canDelay = false
   function check(now) {
@@ -73,16 +75,31 @@ export function calendarMonitor(read, onChange, clock = Date.now) {
     tip = current
     onChange()
   }
+  function cancel() {
+    // execFile 收到 abort 会终止子进程。回调仍可能在事件循环中排队，因此还要比对请求身份。
+    pending?.abort()
+    pending = undefined
+  }
   async function refresh(request = false) {
-    if (status === 'off' || pending) return
-    const version = generation
-    pending = true
-    const result = await read(request).catch(() => ({ status: 'error' }))
-    // 切换开关后旧授权弹窗或查询可能才返回，不能让之前的结果复活。
-    if (version !== generation) return
-    pending = false
+    if (status === 'off' || pending || sleeping) return
+    const controller = new AbortController()
+    pending = controller
+    const run = async (ask) => {
+      try {
+        return await read(ask, controller.signal)
+      } catch {
+        return { status: 'error' }
+      }
+    }
+    let result = await run(request)
+    if (pending !== controller) return
+    // 即便已经授权，--request 也只返回权限状态。关闭开关后不再启动 --read。
+    if (request && result?.status === 'ready') result = await run(false)
+    if (pending !== controller) return
+    pending = undefined
     const now = clock()
     next = now + minute
+    for (const [id, start] of announced) if (start <= now) announced.delete(id)
     const before = status
     status = ['ready', 'denied', 'writeOnly', 'unrequested', 'missing'].includes(result?.status)
       ? result.status
@@ -97,16 +114,34 @@ export function calendarMonitor(read, onChange, clock = Date.now) {
       if (previous === tip) onChange()
     } else if (before !== status) onChange()
   }
-  function stop() {
-    generation++
-    pending = false
+  // 清除睡前的事件与气泡，保留本次会话的推迟、确认与提示音记录。
+  function invalidate() {
+    cancel()
     events = []
     tip = undefined
+    canDelay = false
+    status = 'loading'
+  }
+  function stop() {
+    invalidate()
+    sleeping = false
     handled.clear()
+    announced.clear()
     status = 'off'
   }
   return {
     stop,
+    suspend() {
+      if (status === 'off') return
+      sleeping = true
+      invalidate()
+      onChange()
+    },
+    takeCue() {
+      if (!tip || announced.has(tip.id)) return false
+      announced.set(tip.id, tip.start)
+      return true
+    },
     enable(enabled, request = false) {
       stop()
       if (enabled) {
@@ -120,19 +155,25 @@ export function calendarMonitor(read, onChange, clock = Date.now) {
       if (status === 'off') return
       const now = clock()
       const today = dayKey(new Date(now))
-      if (day !== today) {
+      // 唤醒或跨日必须先作废旧数据。刷新等待期间，普通 tick 也不能提前检查旧会议。
+      if (sleeping && !force) return
+      if (force || day !== today) {
         day = today
-        force = true
+        sleeping = false
+        invalidate()
         onChange()
+        void refresh()
+        return
       }
-      if (force || now >= next) void refresh()
-      check(now)
+      if (now >= next) void refresh()
+      if (status === 'ready') check(now)
     },
     // 知道了只影响这一次。稍后提醒不能越过开始时间。
     acknowledge(id, later) {
       if (!tip || 'calendar-' + token !== id) return
       const now = clock()
       if (later && tip.start <= now + 5 * minute) return check(now)
+      if (later) announced.delete(tip.id)
       handled.set(tip.id, later ? now + 5 * minute : Infinity)
       check(now)
     },

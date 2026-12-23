@@ -70,6 +70,8 @@ export type State = {
   morning?: boolean
   morningTime?: string
   morningUntil?: number
+  morningRemaining?: number
+  calendarCue?: number
   loginStatus?: { enabled: boolean; pending?: boolean; error?: boolean }
   mail?: Letter[]
   readMail?: string[]

@@ -19,16 +19,24 @@ export function napPhase(seconds, minutes = defaultNap) {
   if (left <= 8) return 'drowsy'
 }
 
+// 按时效排列展示队列。日历提醒会在开会时过期，排在最前；任务和生活提醒各自保持入队顺序。
+// 始终返回新数组，避免改动存档中的队列，或把系统日历信息带进存档。
+export function orderedAlerts(alerts, meeting) {
+  const ordered = [...alerts.filter((a) => a.task), ...alerts.filter((a) => !a.task)]
+  if (meeting) ordered.unshift(meeting)
+  return ordered
+}
+
 // 比较前后两份状态，只有刚出现的任务提醒、Codex 回复、简报和新信件才触发声音。两个窗口收到同一次广播，
 // 由 store.ts 只在小窝窗口调用本函数，避免两个音源叠加。
 export function newCue(previous, next) {
   if (next.mirrorHidden || next.quiet || next.sound === false) return
   if (next.alerts.some((a) => a.task && !previous.alerts.some((old) => old.id === a.id)))
     return 'task'
-  // 日程只存在于运行时的提醒队列，排到队首时才响一次。
-  if (next.alerts[0]?.calendarStart && next.alerts[0].id !== previous.alerts[0]?.id) return 'task'
+  // 序号由主进程按日程实例递增。列表重排、退出安静模式或结束镜像不会让同一场会议再响。
+  if (next.calendarCue && next.calendarCue !== previous.calendarCue) return 'task'
   if (next.codexTip && next.codexTip.at !== previous.codexTip?.at) return 'mail'
-  if (next.morningUntil && !previous.morningUntil) return 'mail'
+  if (next.morningUntil && !previous.morningUntil && !previous.morningRemaining) return 'mail'
   if (next.mail?.length) {
     const known = new Set(previous.mail?.map((m) => m.id))
     if (next.mail.some((m) => !known.has(m.id) && !next.readMail?.includes(m.id))) return 'mail'
@@ -37,7 +45,7 @@ export function newCue(previous, next) {
 
 // 快照只保留下次启动仍有意义的数据。比如保留晨报已投递的日期，丢弃气泡倒计时和本次睡觉、玩球动作。
 export function snapshot(state) {
-  const { activity, morningUntil, ...saved } = state
+  const { activity, morningUntil, morningRemaining, ...saved } = state
   return saved
 }
 
@@ -81,13 +89,17 @@ export function update(state, action, now = Date.now()) {
   const { type, id, value } = action
   const task = s.tasks.find((t) => t.id === id)
   const reminder = s.reminders.find((r) => r.id === id)
+  function clearMorning() {
+    delete s.morningUntil
+    delete s.morningRemaining
+  }
   function clearAlert() {
     s.alerts = s.alerts.filter((a) => a.id !== id)
   }
   switch (type) {
     case 'morning':
       s.morning = !!value
-      if (!s.morning) delete s.morningUntil
+      if (!s.morning) clearMorning()
       break
     case 'morningTime':
       if (!validMorning(value)) return state
@@ -99,9 +111,20 @@ export function update(state, action, now = Date.now()) {
       s.morningDay = dayKey(new Date(now))
       s.morningUntil = now + 90000
       break
-    case 'closeMorning':
-      if (!s.morningUntil) return state
+    // 晨报已经显示后遇到更紧急的提醒，只保留剩余毫秒数，恢复时也不重复响铃。
+    case 'pauseMorning':
+      if (!s.morningUntil || s.morningUntil <= now) return state
+      s.morningRemaining = s.morningUntil - now
       delete s.morningUntil
+      break
+    case 'resumeMorning':
+      if (morningAction(state, now) !== type) return state
+      s.morningUntil = now + s.morningRemaining
+      delete s.morningRemaining
+      break
+    case 'closeMorning':
+      if (!s.morningUntil && !s.morningRemaining) return state
+      clearMorning()
       break
     case 'volume':
       if (!Number.isFinite(value)) return state
@@ -257,7 +280,7 @@ export function update(state, action, now = Date.now()) {
     // 安静陪伴会移除生活提醒气泡，保留任务提醒。单独选择睡觉只更新 activity，不会改变这个开关。
     case 'quiet':
       s.quiet = !!value
-      if (s.quiet) delete s.morningUntil
+      if (s.quiet) clearMorning()
       delete s.activity
       if (s.quiet) s.alerts = s.alerts.filter((a) => a.task)
       break
@@ -271,7 +294,7 @@ export function update(state, action, now = Date.now()) {
       break
     case 'visible':
       s.visible = !!value
-      if (!s.visible) delete s.morningUntil
+      if (!s.visible) clearMorning()
       break
     case 'size':
       s.size = Math.max(124, Math.min(300, value))

@@ -191,12 +191,14 @@ scene 场景
 
 ### 从 Mac 日历到桌宠气泡
 
-1. 在 [设置](../src/main.tsx) 搜索 `calendarEnabled`。只有小窝主动打开开关时，[主进程](../desktop/main.cjs) 才传入 `--request`。重启、唤醒和每分钟刷新传入 `--read`，不会再主动申请权限。
+1. 在 [设置](../src/main.tsx) 搜索 `calendarEnabled`。[主进程](../desktop/main.cjs) 只在用户主动开启时传入 `--request`，这个命令只返回授权状态。主进程确认同步仍开启后，再单独用 `--read` 读取日程。定时刷新和唤醒时只调用后者。
 2. [编译脚本](../desktop/build-calendar.mjs) 把 [Swift 查询工具](../native/Calendar.swift) 和[权限说明](../native/Calendar.plist) 编译成本地程序。[打包脚本](../desktop/package.mjs) 把它放在应用 Resources 目录。Swift 使用 EventKit 取当天事件，排除已取消和本人拒绝的邀请。午夜前还多取未来十分钟，便于提前提醒。
-3. [日程模块](../desktop/calendar.mjs) 用事件标识和开始时间区分重复日程。在 `tick` 中观察提醒窗口如何随时间移动。关闭开关会清空数据、改变 `generation`，这样旧查询就算随后才返回，也会被丢弃。
-4. [简报](../src/Briefing.tsx) 读取小窝专属的 `agenda`。主进程只在 `view` 里把临时提醒拼到队尾，两个窗口共享同一条提醒。点击「知道了」只更新内存，写入磁盘的仍是原本的任务和用户偏好。
+3. [日程模块](../desktop/calendar.mjs) 在休眠时清空旧气泡和事件，唤醒后等新结果再判断。关闭开关会通过 `AbortController` 终止子进程。即使结果已在回调队列里，`pending !== controller` 也能挡住旧结果。试着跟踪关掉后立刻重新开启的两次调用。
+4. [简报](../src/Briefing.tsx) 读取小窝专属的 `agenda`。主进程调用 [orderedAlerts](../desktop/state.mjs) 临时合并会议、任务和生活提醒。重新排序不改变存档。比如喝水排在队首时收到会议提醒，优先展示会议，点「知道了」后继续显示喝水。
+5. 窗口用 `token` 识别一次点击，主进程用事件标识与开始时间识别同一场会议。广播前 `takeCue` 只对首次显示的会议返回真，主进程才递增 `calendarCue`。窗口里 [newCue](../desktop/state.mjs) 比较前后序号，只有小窝播放提示音。主动推迟会移除本场的响铃记录。
+6. [晨报规则](../desktop/briefing.mjs) 在日历加载或气泡被占用时暂缓投递。已显示 20 秒的晨报遇到会议时，`pauseMorning` 把剩余的 70000 毫秒存进 `morningRemaining`。气泡空出来后，`resumeMorning` 再计算截止时间，保留原来的投递日期，避免重复响铃。
 
-运行 `node --test tests/calendar.test.mjs` 验证延后、改期和跨午夜。构建后运行 `node tests/calendar-desktop.mjs`，这个[桌面测试](../tests/calendar-desktop.mjs) 只在自己的进程模拟日历工具结果，检查同步开关、提醒和存档。运行 `release/KuroCalendar --status` 只查看权限状态，不读取日程。
+运行 `node --test tests/calendar.test.mjs tests/briefing.test.mjs` 可验证提醒顺序、终止进程、唤醒、延后与晨报计时。构建后运行 `node tests/calendar-desktop.mjs`，这个[桌面测试](../tests/calendar-desktop.mjs) 用临时存档和模拟日程检查双窗口行为。运行 `release/KuroCalendar --status` 只查看权限状态，不读取日程。
 
 ### 日期、天气和节日怎样决定今天穿哪件
 

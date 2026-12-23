@@ -140,3 +140,23 @@ test('异常预报和过期数据不伪装成当天结果，网络恢复后可�
   ok = true
   assert.equal((await load()).low, -6)
 })
+
+test('日历查询中和会议气泡期间不标记晨报，腾出位置后再给满 90 秒', () => {
+  const base = initial(),
+    now = at(8)
+  assert.equal(morningAction(base, now, true), undefined)
+  assert.equal(morningAction(base, now + 91000, true), undefined)
+  assert.equal(morningAction(base, now + 92000, false), 'showMorning')
+  const tip = show(base, now + 92000)
+  assert.equal(tip.morningUntil, now + 182000)
+  assert.equal(morningAction(tip, now + 115000, true), 'pauseMorning')
+  const paused = update(tip, { type: 'pauseMorning' }, now + 115000)
+  assert.equal(snapshot(paused).morningRemaining, undefined)
+  assert.equal(morningAction(paused, now + 300000, true), undefined)
+  assert.equal(morningAction(paused, now + 300000, false), 'resumeMorning')
+  const resumed = update(paused, { type: 'resumeMorning' }, now + 300000)
+  assert.equal(resumed.morningUntil, now + 367000)
+  assert.equal(newCue(paused, resumed), undefined)
+  assert.equal(morningAction(paused, at(12), true), 'closeMorning')
+  assert.equal(update(paused, { type: 'closeMorning' }).morningRemaining, undefined)
+})

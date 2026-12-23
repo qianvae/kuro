@@ -10,7 +10,13 @@ const profile = mkdtempSync(join(tmpdir(), 'kuro-agenda-'))
 const file = join(profile, 'companion.json')
 writeFileSync(
   file,
-  JSON.stringify({ ...initial(), weatherOutfit: false, sound: false, morning: false }),
+  JSON.stringify({
+    ...initial(),
+    weatherOutfit: false,
+    sound: false,
+    morning: false,
+    alerts: [{ id: 'water', title: '测试喝水', task: false }],
+  }),
 )
 const app = await electron.launch({
   executablePath: process.argv[2],
@@ -28,17 +34,30 @@ try {
   await settings.click()
   assert.equal(await toggle.isChecked(), false)
   await app.evaluate(() => {
+    // 固定主进程时间，把日历查询和晨报触发放到同一个时间窗口内。
+    const date = new Date()
+    date.setHours(8, 0, 0, 0)
+    globalThis.testClock = date.getTime()
+    Date.now = () => globalThis.testClock
+    globalThis.modes = []
+    globalThis.start = Date.now() + 550000
     const cp = process.getBuiltinModule('child_process')
     const original = cp.execFile
     cp.execFile = (command, args, options, done) => {
       if (!command.endsWith('/KuroCalendar')) return original(command, args, options, done)
       const now = Date.now()
-      globalThis.calendarMode = args[0]
+      globalThis.modes.push(args[0])
+      if (globalThis.delayMode === args[0]) {
+        globalThis.delayed = done
+        globalThis.querySignal = options.signal
+        return
+      }
+      if (args[0] === '--request') return done(null, JSON.stringify({ status: 'ready' }))
       const events = [
         {
           key: 'private-calendar-id',
           title: '迭代计划会',
-          start: now + 550000,
+          start: globalThis.start,
           end: now + 2400000,
           allDay: false,
         },
@@ -49,13 +68,64 @@ try {
   })
   await toggle.click()
   await pet.getByText(/迭代计划会/).waitFor()
-  assert.equal(await app.evaluate(() => globalThis.calendarMode), '--request')
+  assert.deepEqual(await app.evaluate(() => globalThis.modes), ['--request', '--read'])
+  const read = () => home.evaluate(() => window.kuro.read())
+  assert.deepEqual(
+    (await read()).alerts.map((a) => a.title),
+    ['迭代计划会', '测试喝水'],
+  )
+  assert.equal((await read()).calendarCue, 1)
+  await home.evaluate(() => window.kuro.action({ type: 'dismiss', id: 'water' }))
+  await home.evaluate(() => window.kuro.action({ type: 'morning', value: true }))
+  await home.waitForTimeout(1250)
+  assert.equal((await read()).morningDay, undefined)
+  // 模拟休眠后同一会议仍存在。等待新结果时不能展示旧会议或抢先发晨报。
+  await app.evaluate(({ powerMonitor }) => {
+    globalThis.delayMode = '--read'
+    powerMonitor.emit('suspend')
+    globalThis.testClock += 92000
+    powerMonitor.emit('resume')
+  })
+  await home.waitForTimeout(1100)
+  const loading = await read()
+  assert.equal(loading.calendarStatus, 'loading')
+  assert.equal(loading.alerts.length, 0)
+  assert.equal(loading.morningDay, undefined)
+  await app.evaluate(() => {
+    globalThis.delayMode = ''
+    globalThis.delayed(
+      null,
+      JSON.stringify({
+        status: 'ready',
+        events: [
+          {
+            key: 'private-calendar-id',
+            title: '迭代计划会',
+            start: globalThis.start,
+            end: globalThis.start + 60000,
+            allDay: false,
+          },
+          {
+            key: 'holiday',
+            title: '纪念日',
+            start: Date.now() - 1000,
+            end: Date.now() + 86400000,
+            allDay: true,
+          },
+        ],
+      }),
+    )
+  })
+  await pet.getByText(/迭代计划会/).waitFor()
+  assert.equal((await read()).calendarCue, 1)
   assert.equal(await pet.evaluate(() => window.kuro.read().agenda), undefined)
   assert.ok(
     !JSON.stringify(await home.evaluate(() => window.kuro.read())).includes('private-calendar-id'),
   )
   await pet.getByRole('button', { name: '5 分钟后' }).click()
   await home.waitForFunction(() => !window.kuro.read().alerts.length)
+  await pet.getByRole('button', { name: '查看简报' }).waitFor()
+  assert.equal((await read()).morningUntil, await app.evaluate(() => Date.now() + 90000))
   const disk = readFileSync(file, 'utf8')
   assert.equal(JSON.parse(disk).calendarEnabled, true)
   assert.doesNotMatch(disk, /迭代计划会|纪念日|private-calendar-id|agenda/)
@@ -67,6 +137,18 @@ try {
   await toggle.click()
   await home.waitForFunction(() => window.kuro.read().calendarStatus === 'off')
   assert.equal(await home.evaluate(() => window.kuro.read().agenda), undefined)
+  // 授权弹窗未返回时关闭。即便模拟工具在中止后仍返回成功，也不能继续 --read。
+  await app.evaluate(() => {
+    globalThis.delayMode = '--request'
+    globalThis.modes = []
+  })
+  await toggle.click()
+  await home.waitForFunction(() => window.kuro.read().calendarStatus === 'loading')
+  await toggle.click()
+  await home.waitForFunction(() => window.kuro.read().calendarStatus === 'off')
+  assert.ok(await app.evaluate(() => globalThis.querySignal.aborted))
+  await app.evaluate(() => globalThis.delayed(null, JSON.stringify({ status: 'ready' })))
+  assert.deepEqual(await app.evaluate(() => globalThis.modes), ['--request'])
   console.log('Calendar desktop passed')
 } finally {
   await app.close()

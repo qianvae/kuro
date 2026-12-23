@@ -34,7 +34,8 @@ else
     })
 
 async function start() {
-  const { initial, update, snapshot, playDuration, petName, napPhase } = await import('./state.mjs')
+  const { initial, update, snapshot, orderedAlerts, playDuration, petName, napPhase } =
+    await import('./state.mjs')
   const { projectRoot, inspectProject, projectMonitor } = await import('./developer.mjs')
   const { desktopMonitor } = await import('./codex-desktop.mjs')
   const { codexTasks } = await import('./codex-tasks.mjs')
@@ -419,16 +420,14 @@ async function start() {
     ? path.join(process.resourcesPath, 'KuroCalendar')
     : path.join(__dirname, '../release/KuroCalendar')
   const calendar = calendarMonitor(
-    (request) => readCalendar(calendarTool, request),
+    (request, signal) => readCalendar(calendarTool, request, signal),
     () => {
       if (!quitting) broadcast()
     },
   )
-  // 日程排在已有提醒后面，沿用两个窗口的提醒 UI。系统日历信息不会进入任务存档。
-  function runtimeAlerts() {
-    const tip = calendar.tip
-    if (!tip || state.quiet || mirrorHidden()) return state.alerts
-    return [...state.alerts, tip]
+  let calendarCue = 0
+  function meetingVisible() {
+    return !state.quiet && !mirrorHidden()
   }
   // 来自系统和收件箱的状态也只在运行时合并。
   // 项目目录仅供小窝展示。桌宠只收到不含项目名、路径和提交信息的庆祝信号。
@@ -438,7 +437,8 @@ async function start() {
     visible: state.visible && (sender === panel.webContents || !mirrorHidden()),
     mirrorStatus: mac ? mirrorStatus : undefined,
     mirrorHidden: mirrorHidden(),
-    alerts: runtimeAlerts(),
+    alerts: orderedAlerts(state.alerts, meetingVisible() ? calendar.tip : undefined),
+    calendarCue,
     calendarStatus: mac ? calendar.status : undefined,
     agenda: sender === panel.webContents && state.calendarEnabled ? calendar.today() : undefined,
     outfitForecast,
@@ -453,6 +453,8 @@ async function start() {
     projects: sender === panel.webContents ? state.projects : undefined,
   })
   function broadcast() {
+    // 在两个窗口接收快照前只消费一次，单独 read() 不会抢走提示音。投屏或安静时不消费。
+    if (meetingVisible() && calendar.takeCue()) calendarCue++
     for (const win of [pet, panel]) win.webContents.send('state', view(win.webContents))
   }
   // 这里只广播报告摘要和条数，详情等用户点开再读。启动时先建立基线，后续用 ID 区分新投递和旧未读。
@@ -501,8 +503,8 @@ async function start() {
     const next = update(state, action)
     if (next === state) return
     const previous = state
-    // 临时活动不单独写盘。其余变化先写同目录临时文件，成功后再改名，避免读到半份 JSON。
-    if (action.type !== 'activity') {
+    // 临时动作和晨报暂停计时只保留在内存。其他变化先写临时文件，再改名，避免读到半份 JSON。
+    if (!['activity', 'pauseMorning', 'resumeMorning'].includes(action.type)) {
       fs.writeFileSync(file + '.tmp', JSON.stringify(snapshot(next)), { mode: 0o600 })
       fs.renameSync(file + '.tmp', file)
     }
@@ -524,14 +526,10 @@ async function start() {
     if (mac && state.hideOnMirror !== previous.hideOnMirror) mirror.enable(state.hideOnMirror)
     if (state.visible !== previous.visible) syncPet()
     broadcast()
-    if (
-      !state.visible &&
-      !mirrorHidden() &&
-      !panel.isVisible() &&
-      state.alerts.length &&
-      state.alerts[0].id !== previous.alerts[0]?.id
-    ) {
-      const alert = state.alerts[0]
+    if (!state.visible && !mirrorHidden() && !panel.isVisible() && state.alerts.length) {
+      // 隐藏桌宠时，系统通知和小窝按同一顺序显示任务与生活提醒。
+      const alert = orderedAlerts(state.alerts)[0]
+      if (alert.id === orderedAlerts(previous.alerts)[0]?.id) return
       if (Notification.isSupported()) {
         const n = new Notification({
           title: petName + '提醒你',
@@ -660,7 +658,17 @@ async function start() {
     }
   })
   ipcMain.on('action', (event, action) => {
-    if (['developer', 'addProject', 'removeProject'].includes(action.type)) return
+    if (
+      [
+        'developer',
+        'addProject',
+        'removeProject',
+        'pauseMorning',
+        'resumeMorning',
+        'showMorning',
+      ].includes(action.type)
+    )
+      return
     if (action.type === 'calendarEnabled' && (!mac || event.sender !== panel.webContents)) return
     if (action.type === 'calendarDismiss' || action.type === 'calendarLater') {
       calendar.acknowledge(action.id, action.type === 'calendarLater')
@@ -774,9 +782,10 @@ async function start() {
     // 先处理到期任务，再判断晨报。这样两个提醒恰好同时到达时，晨报能看见刚入队的任务。
     pollDesktop()
     if (jobs.length) updateWork(work.tick(now), now)
-    const morning = morningAction(state, now)
-    // 镜像期间暂缓首次投递，结束后仍在上午即可补发；已有气泡仍按时过期。
-    if (morning && (morning === 'closeMorning' || !mirrorHidden())) commit({ type: morning })
+    // 启动和唤醒后先等最新日历，避免在会议提醒到达前把晨报标记成今天已读。
+    const blocked = calendar.status === 'loading' || !!calendar.tip || mirrorHidden()
+    const morning = morningAction(state, now, blocked)
+    if (morning) commit({ type: morning })
     checkNap()
   }
   tick()
@@ -808,6 +817,7 @@ async function start() {
       (cursor.y - box.y - box.height) / state.size + 0.64,
     )
   }, 80)
+  powerMonitor.on('suspend', calendar.suspend)
   powerMonitor.on('resume', mirror.check)
   powerMonitor.on('resume', () => calendar.tick(true))
   powerMonitor.on('resume', tick)

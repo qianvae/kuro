@@ -45,12 +45,16 @@ func read(_ store: EKEventStore) -> Never {
 let mode = CommandLine.arguments.last
 let status = access()
 guard mode == "--read" || mode == "--request" else { finish(status) }
-let store = EKEventStore()
-if status == "ready" { read(store) }
+// 授权与查询分别启动。授权完成时只返回状态，由仍开启同步的主进程决定是否发起读取。
+if mode == "--read" {
+    guard status == "ready" else { finish(status) }
+    read(EKEventStore())
+}
 guard mode == "--request" && (status == "unrequested" || status == "writeOnly") else { finish(status) }
+let store = EKEventStore()
 let completion: EKEventStoreRequestAccessCompletionHandler = { granted, error in
     if !granted { finish(access() == "denied" ? "denied" : "error") }
-    read(store)
+    finish("ready")
 }
 if #available(macOS 14, *) {
     store.requestFullAccessToEvents(completion: completion)
