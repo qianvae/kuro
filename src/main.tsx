@@ -162,7 +162,7 @@ function usePose() {
 function Alert() {
   const { alerts, volume } = useKuro()
   if (!alerts.length) return null
-  const { id, title, task, calendarStart } = alerts[0]
+  const { id, title, task, calendarStart, others } = alerts[0]
   if (calendarStart)
     return (
       <aside className="alert">
@@ -172,8 +172,19 @@ function Alert() {
             {when(calendarStart)} · {title}
           </span>
         </strong>
+        {!!others?.length && (
+          <ul className="other-meetings" aria-label="同时段的其他日程">
+            {others.map((item, index) => (
+              <li key={index} title={item.title}>
+                {when(item.start)} · {item.title}
+              </li>
+            ))}
+          </ul>
+        )}
         <div>
-          <button onClick={() => send('calendarDismiss', id)}>知道了</button>
+          <button onClick={() => send('calendarDismiss', id)}>
+            {others?.length ? '确认首条' : '知道了'}
+          </button>
           {alerts[0].canDelay && (
             <button onClick={() => send('calendarLater', id)}>5 分钟后</button>
           )}
@@ -1137,7 +1148,7 @@ function Panel() {
                   className="morning-link"
                   onClick={() => {
                     clock(new Date())
-                    send('closeMorning')
+                    send('readMorning')
                     go('morning')
                   }}
                 >

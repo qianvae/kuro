@@ -195,8 +195,9 @@ scene 场景
 2. [编译脚本](../desktop/build-calendar.mjs) 把 [Swift 查询工具](../native/Calendar.swift) 和[权限说明](../native/Calendar.plist) 编译成本地程序。[打包脚本](../desktop/package.mjs) 把它放在应用 Resources 目录。Swift 使用 EventKit 取当天事件，排除已取消和本人拒绝的邀请。午夜前还多取未来十分钟，便于提前提醒。
 3. [日程模块](../desktop/calendar.mjs) 在休眠时清空旧气泡和事件，唤醒后等新结果再判断。关闭开关会通过 `AbortController` 终止子进程。即使结果已在回调队列里，`pending !== controller` 也能挡住旧结果。试着跟踪关掉后立刻重新开启的两次调用。
 4. [简报](../src/Briefing.tsx) 读取小窝专属的 `agenda`。主进程调用 [orderedAlerts](../desktop/state.mjs) 临时合并会议、任务和生活提醒。重新排序不改变存档。比如喝水排在队首时收到会议提醒，优先展示会议，点「知道了」后继续显示喝水。
-5. 窗口用 `token` 识别一次点击，主进程用事件标识与开始时间识别同一场会议。广播前 `takeCue` 只对首次显示的会议返回真，主进程才递增 `calendarCue`。窗口里 [newCue](../desktop/state.mjs) 比较前后序号，只有小窝播放提示音。主动推迟会移除本场的响铃记录。
-6. [晨报规则](../desktop/briefing.mjs) 在日历加载或气泡被占用时暂缓投递。已显示 20 秒的晨报遇到会议时，`pauseMorning` 把剩余的 70000 毫秒存进 `morningRemaining`。气泡空出来后，`resumeMorning` 再计算截止时间，保留原来的投递日期，避免重复响铃。
+5. `check` 把十分钟内的会议按开始时间放入 `due`。刷新期间只允许旧项退出，拿到新结果再加入下一批。气泡列出其他会议的时间和标题，确认与推迟只处理首条。两个窗口都隐藏时，[主进程](../desktop/main.cjs) 的 `notifyMeeting` 发送不含标题的系统通知。
+6. 窗口用 `token` 识别一次点击，主进程用事件标识与开始时间识别同一场会议。广播前 `takeCue` 只对首次显示的会议返回真，主进程才递增 `calendarCue`。窗口里 [newCue](../desktop/state.mjs) 比较前后序号，只有小窝播放提示音。主动推迟会移除本场的响铃记录。
+7. `readMorning` 在投递时段主动打开简报时记录当天已读，`closeMorning` 只负责收起气泡。[晨报规则](../desktop/briefing.mjs) 在日历加载或气泡被占用时暂缓投递。已显示 20 秒的晨报遇到会议时，`pauseMorning` 把剩余的 70000 毫秒存进 `morningRemaining`。气泡空出来后，`resumeMorning` 再计算截止时间，保留原来的投递日期，避免重复响铃。
 
 运行 `node --test tests/calendar.test.mjs tests/briefing.test.mjs` 可验证提醒顺序、终止进程、唤醒、延后与晨报计时。构建后运行 `node tests/calendar-desktop.mjs`，这个[桌面测试](../tests/calendar-desktop.mjs) 用临时存档和模拟日程检查双窗口行为。运行 `release/KuroCalendar --status` 只查看权限状态，不读取日程。
 

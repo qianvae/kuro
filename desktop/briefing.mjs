@@ -10,17 +10,17 @@ export function dayKey(date) {
   return [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-')
 }
 
+// 主动查看与自动投递共用同一个时段。提前看明细仍保留稍后的定时提醒。
+export function inMorningWindow(state, date) {
+  const time = pad(date.getHours()) + ':' + pad(date.getMinutes())
+  return state.morning !== false && time < '12:00' && time >= (state.morningTime ?? defaultMorning)
+}
+
 // 提醒按 Mac 本地日历计时。检查是否进入可投递的时间段，允许错过整点的电脑在上午唤醒后补发。
 export function morningAction(state, now, blocked = false) {
   const date = new Date(now)
   const day = dayKey(date)
-  const time = pad(date.getHours()) + ':' + pad(date.getMinutes())
-  const available =
-    state.morning !== false &&
-    !state.quiet &&
-    state.visible &&
-    time < '12:00' &&
-    time >= (state.morningTime ?? defaultMorning)
+  const available = !state.quiet && state.visible && inMorningWindow(state, date)
   // 主进程补充日历尚未就绪、会前气泡和投屏等临时条件，不能把这些内容塞进任务存档。
   const busy = blocked || state.alerts.length > 0
   if (state.morningUntil || state.morningRemaining) {

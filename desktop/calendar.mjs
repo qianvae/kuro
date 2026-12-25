@@ -53,26 +53,33 @@ export function calendarMonitor(read, onChange, clock = () => Date.now()) {
     sleeping = false,
     next = 0,
     day,
-    tip
+    due = []
   const handled = new Map()
   // 点击用的 token 随气泡切换而变，响铃则按事件实例去重。仅保留未开始的记录。
   const announced = new Map()
   let token = 0,
     canDelay = false
-  function check(now) {
-    const current = events.find(
+  // 一次展示十分钟内所有待提醒的会议。队首对应按钮，其他会议同时可见，
+  // 无需用户先确认第一场。查询期间只能移除旧项，不能依据旧快照引入新提醒。
+  function check(now, forceBroadcast = false) {
+    const current = (pending ? due : events).filter(
       (e) =>
         !e.allDay &&
         e.start > now &&
         e.start <= now + 10 * minute &&
         (handled.get(e.id) ?? 0) <= now,
     )
-    // 在剩余五分钟的边界只广播一次，避免把已过期的稍后提醒按钮留在桌宠上。
-    const later = !!current && current.start > now + 5 * minute
-    if (current === tip && later === canDelay) return
+    const later = !!current.length && current[0].start > now + 5 * minute
+    if (
+      !forceBroadcast &&
+      later === canDelay &&
+      current.length === due.length &&
+      current.every((e, i) => e === due[i])
+    )
+      return
     canDelay = later
-    if (current?.id !== tip?.id) token++
-    tip = current
+    if (current[0]?.id !== due[0]?.id) token++
+    due = current
     onChange()
   }
   function cancel() {
@@ -105,20 +112,20 @@ export function calendarMonitor(read, onChange, clock = () => Date.now()) {
       ? result.status
       : 'error'
     const rows = status === 'ready' && Array.isArray(result.events) ? eventsFrom(result.events) : []
-    if (JSON.stringify(rows) !== JSON.stringify(events)) {
+    const changed = JSON.stringify(rows) !== JSON.stringify(events)
+    if (changed) {
       events = rows
       const ids = new Set(rows.map((e) => e.id))
       if (status === 'ready') for (const id of handled.keys()) if (!ids.has(id)) handled.delete(id)
-      const previous = tip
-      check(now)
-      if (previous === tip) onChange()
-    } else if (before !== status) onChange()
+    }
+    // 内容相同也可能刚跨入十分钟窗口，或在查询期间退出静音。用返回时刻重新计算。
+    check(now, changed || before !== status || due.some((e) => !announced.has(e.id)))
   }
   // 清除睡前的事件与气泡，保留本次会话的推迟、确认与提示音记录。
   function invalidate() {
     cancel()
     events = []
-    tip = undefined
+    due = []
     canDelay = false
     status = 'loading'
   }
@@ -138,9 +145,15 @@ export function calendarMonitor(read, onChange, clock = () => Date.now()) {
       onChange()
     },
     takeCue() {
-      if (!tip || announced.has(tip.id)) return false
-      announced.set(tip.id, tip.start)
-      return true
+      if (pending) return false
+      // 同一批只响一次，逐场记账。确认队首后已经看过的下一场不会再响。
+      let fresh = false
+      for (const event of due) {
+        if (announced.has(event.id)) continue
+        announced.set(event.id, event.start)
+        fresh = true
+      }
+      return fresh
     },
     enable(enabled, request = false) {
       stop()
@@ -170,6 +183,7 @@ export function calendarMonitor(read, onChange, clock = () => Date.now()) {
     },
     // 知道了只影响这一次。稍后提醒不能越过开始时间。
     acknowledge(id, later) {
+      const tip = due[0]
       if (!tip || 'calendar-' + token !== id) return
       const now = clock()
       if (later && tip.start <= now + 5 * minute) return check(now)
@@ -178,14 +192,19 @@ export function calendarMonitor(read, onChange, clock = () => Date.now()) {
       check(now)
     },
     get tip() {
+      const tip = due[0]
       if (!tip) return
       return {
         id: 'calendar-' + token,
         title: tip.title,
         calendarStart: tip.start,
+        others: due.slice(1).map(({ title, start }) => ({ title, start })),
         canDelay,
         task: false,
       }
+    },
+    get refreshing() {
+      return !!pending
     },
     get status() {
       return status

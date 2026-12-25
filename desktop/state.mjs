@@ -3,7 +3,7 @@
  * 这里不调用 Electron、React 或文件系统。测试可以直接传入某个时刻，验证一小时后的行为。
  */
 import { validBirthday } from './life.mjs'
-import { dayKey, morningAction, validMorning } from './briefing.mjs'
+import { dayKey, inMorningWindow, morningAction, validMorning } from './briefing.mjs'
 
 export const petName = '大壮'
 export const playDuration = 18000
@@ -122,6 +122,14 @@ export function update(state, action, now = Date.now()) {
       s.morningUntil = now + s.morningRemaining
       delete s.morningRemaining
       break
+    // 主动打开时可能正被会议挡住，尚未创建气泡。只有实际打开才记已读，定时关闭不记。
+    case 'readMorning': {
+      const date = new Date(now)
+      if (inMorningWindow(state, date)) s.morningDay = dayKey(date)
+      if (s.morningDay === state.morningDay && !s.morningUntil && !s.morningRemaining) return state
+      clearMorning()
+      break
+    }
     case 'closeMorning':
       if (!s.morningUntil && !s.morningRemaining) return state
       clearMorning()

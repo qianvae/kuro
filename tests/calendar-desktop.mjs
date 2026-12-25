@@ -149,6 +149,42 @@ try {
   assert.ok(await app.evaluate(() => globalThis.querySignal.aborted))
   await app.evaluate(() => globalThis.delayed(null, JSON.stringify({ status: 'ready' })))
   assert.deepEqual(await app.evaluate(() => globalThis.modes), ['--request'])
+  // 两个窗口均隐藏，用系统通知兜底。只拦截测试进程，真实通知中心不会收到测试消息。
+  await app.evaluate(({ BrowserWindow, Notification }) => {
+    globalThis.testClock += 86400000
+    globalThis.start = Date.now() + 550000
+    globalThis.delayMode = ''
+    globalThis.notices = []
+    Notification.isSupported = () => true
+    Notification.prototype.show = function () {
+      globalThis.notices.push({ body: this.body, silent: this.silent })
+    }
+    BrowserWindow.getAllWindows().forEach((w) => w.hide())
+  })
+  await home.evaluate(() => {
+    window.kuro.action({ type: 'visible', value: false })
+    window.kuro.action({ type: 'calendarEnabled', value: true })
+  })
+  await home.waitForTimeout(1250)
+  const notices = await app.evaluate(() => globalThis.notices)
+  assert.equal(notices.length, 1)
+  assert.equal(notices[0].silent, true)
+  assert.doesNotMatch(notices[0].body, /迭代计划会/)
+  assert.equal((await read()).morningUntil, undefined)
+  await home.evaluate(() => window.kuro.action({ type: 'visible', value: true }))
+  await pet.getByRole('button', { name: '看日程' }).click()
+  await home.getByRole('button', { name: '回到小窝' }).waitFor()
+  await home.waitForTimeout(1300)
+  assert.equal((await read()).morningUntil, undefined)
+  assert.equal(
+    (await read()).morningDay,
+    await app.evaluate(() => {
+      const date = new Date(Date.now())
+      return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+        .map((v) => String(v).padStart(2, '0'))
+        .join('-')
+    }),
+  )
   console.log('Calendar desktop passed')
 } finally {
   await app.close()

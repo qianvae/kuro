@@ -25,6 +25,7 @@ test('只在主动打开时申请授权，拒绝访问后不重复询问，关�
     () => {},
   )
   monitor.tick()
+  await flush()
   monitor.enable(true, true)
   await flush()
   assert.equal(monitor.status, 'denied')
@@ -55,6 +56,7 @@ test('全天日程不弹窗，定时日程提前十分钟提醒，稍后提醒�
   assert.equal(monitor.tip, undefined)
   now += minute
   monitor.tick()
+  await flush()
   assert.equal(monitor.tip.calendarStart, start)
   const id = monitor.tip.id
   assert.ok(monitor.takeCue())
@@ -63,18 +65,21 @@ test('全天日程不弹窗，定时日程提前十分钟提醒，稍后提醒�
   assert.equal(monitor.tip, undefined)
   now += minute
   monitor.tick()
+  await flush()
   assert.equal(monitor.tip.calendarStart, start + minute)
   monitor.acknowledge(id, false)
   assert.ok(monitor.tip)
   monitor.acknowledge(monitor.tip.id, false)
   now += 4 * minute
   monitor.tick()
+  await flush()
   assert.equal(monitor.tip.calendarStart, start)
   assert.equal(monitor.tip.canDelay, false)
   monitor.acknowledge(monitor.tip.id, true)
   assert.ok(monitor.tip)
   now = start
   monitor.tick()
+  await flush()
   assert.equal(monitor.tip, undefined)
 })
 test('跨午夜可提醒次日会议，过夜事件仍在今日列表，改期与撤销即时生效', async () => {
@@ -104,6 +109,67 @@ test('跨午夜可提醒次日会议，过夜事件仍在今日列表，改期�
   await flush()
   assert.equal(monitor.tip, undefined)
 })
+test('同一时刻的会议成批展示，逐条确认不会多响，推迟只影响首条', async () => {
+  let now = base
+  const events = ['甲', '乙', '丙'].map((key) => meeting(key, base + 10 * minute))
+  const monitor = calendarMonitor(
+    async () => ({ status: 'ready', events }),
+    () => {},
+    () => now,
+  )
+  monitor.enable(true)
+  await flush()
+  const first = monitor.tip
+  assert.equal(first.title, events[0].title)
+  assert.deepEqual(
+    first.others,
+    events.slice(1).map(({ title, start }) => ({ title, start })),
+  )
+  assert.equal(monitor.takeCue(), true)
+  monitor.acknowledge(first.id, true)
+  monitor.acknowledge(first.id, false)
+  assert.equal(monitor.tip.title, events[1].title)
+  assert.equal(monitor.takeCue(), false)
+  monitor.acknowledge(monitor.tip.id, false)
+  assert.equal(monitor.tip.title, events[2].title)
+  now += 5 * minute
+  monitor.tick()
+  await flush()
+  assert.equal(monitor.tip.title, events[0].title)
+  assert.equal(monitor.tip.others.length, 1)
+  assert.equal(monitor.takeCue(), true)
+  assert.equal(monitor.takeCue(), false)
+})
+
+test('常规刷新期间不按旧快照响铃，结果未变化也按返回时间重算', async () => {
+  let now = base
+  const requests = [],
+    seen = []
+  const monitor = calendarMonitor(
+    () => new Promise((resolve) => requests.push(resolve)),
+    () => {
+      if (monitor.takeCue()) seen.push(monitor.tip.title)
+    },
+    () => now,
+  )
+  const cancelled = meeting('取消', base + 11 * minute)
+  const kept = meeting('保留', base + 12 * minute)
+  monitor.enable(true)
+  requests.shift()({ status: 'ready', events: [cancelled, kept] })
+  await flush()
+  for (let i = 1; i <= 2; i++) {
+    now += minute
+    monitor.tick()
+    monitor.tick()
+    assert.equal(monitor.refreshing, true)
+    assert.equal(monitor.tip, undefined)
+    assert.deepEqual(seen, [])
+    requests.shift()({ status: 'ready', events: [kept] })
+    await flush()
+  }
+  assert.deepEqual(seen, [kept.title])
+})
+
 test('权限关闭后丢弃迟到的查询，过滤无效日程', async () => {
   let resolve
   const monitor = calendarMonitor(

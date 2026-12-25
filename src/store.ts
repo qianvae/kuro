@@ -79,7 +79,14 @@ export type State = {
   activity?: { name: Activity; since: number }
   tasks: Task[]
   moods: { mood: number; at: number }[]
-  alerts: { id: string; title: string; task: boolean; calendarStart?: number; canDelay?: boolean }[]
+  alerts: {
+    id: string
+    title: string
+    task: boolean
+    calendarStart?: number
+    others?: { title: string; start: number }[]
+    canDelay?: boolean
+  }[]
   reminders: Reminder[]
   dailyOutfit?: boolean
   weatherOutfit?: boolean

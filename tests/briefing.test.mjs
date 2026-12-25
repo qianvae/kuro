@@ -33,6 +33,16 @@ test('上午启动或唤醒补发一次，收起或重启不重发，次日重�
   assert.equal(morningAction(saved, at(9, 0, 17)), 'showMorning')
 })
 
+test('晨报被会议挡住时打开日程也记已读，提前查看或只关闭不吞掉定时提醒', () => {
+  const base = initial()
+  const read = (time) => update(base, { type: 'readMorning' }, time)
+  assert.equal(morningAction(read(at(7, 59)), at(8)), 'showMorning')
+  assert.equal(morningAction(read(at(8)), at(8, 1)), undefined)
+  assert.equal(morningAction(snapshot(read(at(8))), at(9)), undefined)
+  assert.equal(morningAction(read(at(8)), at(8, 0, 17)), 'showMorning')
+  assert.equal(morningAction(update(base, { type: 'closeMorning' }, at(8)), at(9)), 'showMorning')
+})
+
 test('优先任务，安静、隐藏和关闭简报时不打扰，提示音可单独关闭', () => {
   const base = initial()
   for (const value of [

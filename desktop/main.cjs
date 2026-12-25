@@ -204,7 +204,7 @@ async function start() {
     position()
   })
   function open(page, id) {
-    if (page === 'morning') commit({ type: 'closeMorning' })
+    if (page === 'morning') commit({ type: 'readMorning' })
     panel.show()
     panel.focus()
     if (page) panel.webContents.send('page', page, id)
@@ -452,9 +452,49 @@ async function start() {
     lastStop: sender === panel.webContents ? lastStop : undefined,
     projects: sender === panel.webContents ? state.projects : undefined,
   })
+  // 日历不写入持久化的 state.alerts，必须在消费日历提示音的同一位置处理隐藏窗口。
+  // 锁屏通知不展示会名。Web Audio 负责声音，系统通知始终静音。
+  let meetingNotice
+  function notifyMeeting(tip) {
+    const fallback = () => {
+      if (!quitting && meetingVisible() && calendar.tip && !state.visible && !panel.isVisible())
+        panel.showInactive()
+    }
+    if (!Notification.isSupported()) return fallback()
+    const time = new Date(tip.calendarStart).toLocaleTimeString('zh-CN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })
+    const notice = new Notification({
+      title: petName + '提醒你',
+      body: tip.others.length
+        ? '未来 10 分钟有 ' + (tip.others.length + 1) + ' 场日程，最早 ' + time
+        : time + ' 有日程，点击查看',
+      silent: true,
+    })
+    meetingNotice = notice
+    notice.on('click', () => {
+      if (notice === meetingNotice && meetingVisible()) open('morning')
+    })
+    notice.on('failed', () => {
+      if (notice === meetingNotice) fallback()
+    })
+    notice.show()
+  }
   function broadcast() {
     // 在两个窗口接收快照前只消费一次，单独 read() 不会抢走提示音。投屏或安静时不消费。
-    if (meetingVisible() && calendar.takeCue()) calendarCue++
+    const tip = meetingVisible() ? calendar.tip : undefined
+    const fresh = tip && calendar.takeCue()
+    const hidden = !state.visible && !panel.isVisible()
+    if (meetingNotice && (!tip || !hidden || fresh)) {
+      meetingNotice.close()
+      meetingNotice = undefined
+    }
+    if (fresh) {
+      calendarCue++
+      if (hidden) notifyMeeting(tip)
+    }
     for (const win of [pet, panel]) win.webContents.send('state', view(win.webContents))
   }
   // 这里只广播报告摘要和条数，详情等用户点开再读。启动时先建立基线，后续用 ID 区分新投递和旧未读。
@@ -783,7 +823,11 @@ async function start() {
     pollDesktop()
     if (jobs.length) updateWork(work.tick(now), now)
     // 启动和唤醒后先等最新日历，避免在会议提醒到达前把晨报标记成今天已读。
-    const blocked = calendar.status === 'loading' || !!calendar.tip || mirrorHidden()
+    const blocked =
+      calendar.status === 'loading' ||
+      (calendar.refreshing && !state.morningUntil) ||
+      !!calendar.tip ||
+      mirrorHidden()
     const morning = morningAction(state, now, blocked)
     if (morning) commit({ type: morning })
     checkNap()
@@ -823,6 +867,7 @@ async function start() {
   powerMonitor.on('resume', tick)
   powerMonitor.on('resume', () => refreshInbox())
   app.on('will-quit', () => {
+    meetingNotice?.close()
     calendar.stop()
     mirror.stop()
     clearInterval(timer)

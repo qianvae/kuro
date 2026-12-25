@@ -676,6 +676,21 @@ input[type='range'] {
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+/* 预留给桌宠的气泡高度有限。第一场固定在上方，其他日程可以滚动查看。 */
+.other-meetings {
+  margin: 4px 0 0;
+  padding: 0;
+  max-height: 34px;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 12px;
+  line-height: 17px;
+}
+.other-meetings li {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
 .alert div {
   margin-top: 10px;
 }
