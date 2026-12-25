@@ -108,15 +108,23 @@ export function codexSetup(dir, home = process.env.CODEX_HOME || join(homedir(),
     if (read().raw !== raw) throw new Error('配置已变化')
     writeAtomic(config, JSON.stringify(data, null, 2) + '\n')
   }
-  async function diagnose(test = false) {
+  // 有残留配置时必须允许用户解除联动，但只有完整配置可以开启数据库查询。
+  // 单独保留旧 Stop 仍可接收回复。部分活动事件缺失时，引导用户修复配置。
+  function status() {
     const { installed, entries } = read()
     if (!installed) return 'off'
     if (!entries[0].installed || !validScript(script, source)) return 'repair'
-    const full = entries.every((e) => e.installed)
-    if (full && !validScript(activity, activitySource)) return 'repair'
+    if (!entries.slice(1).some((e) => e.installed)) return 'basic'
+    if (!entries.every((e) => e.installed) || !validScript(activity, activitySource))
+      return 'repair'
+    return 'ready'
+  }
+  async function diagnose(test = false) {
+    const mode = status()
+    if (mode !== 'ready' && mode !== 'basic') return mode
     // 直接启动同一份脚本验证收发。不能由此推断 Codex 已信任它。
     await run(python, ['-I', '-S', script, test ? '--test' : '--probe'], { timeout: 2500 })
-    return full ? 'ready' : 'basic'
+    return mode
   }
   return {
     folder,
@@ -125,6 +133,7 @@ export function codexSetup(dir, home = process.env.CODEX_HOME || join(homedir(),
     activity,
     config,
     configure,
+    status,
     diagnose,
     installed: () => read().installed,
   }

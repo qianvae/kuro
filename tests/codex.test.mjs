@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFile } from 'node:child_process'
@@ -14,7 +14,7 @@ function fixture() {
 
 test('同一条气泡只响一次，并遵守提示音开关和安静陪伴', () => {
   const old = initial()
-  const next = { ...old, codexTip: { at: 1, project: 'Kuro', test: false } }
+  const next = { ...old, codexTip: { serial: 1, project: 'Kuro', test: false } }
   assert.equal(newCue(old, next), 'mail')
   assert.equal(newCue(next, { ...next }), undefined)
   assert.equal(newCue(old, { ...next, sound: false }), undefined)
@@ -67,6 +67,28 @@ test('安装和解除只改大壮的 Stop，保留自定义命令和其他事件
   setup.configure(false)
   assert.deepEqual(JSON.parse(readFileSync(setup.config)), existing)
   assert.equal(await setup.diagnose(), 'off')
+})
+
+test('同步权限需要六个完整条目和原始脚本，独立 Stop 只允许基础提醒', async () => {
+  const setup = fixture()
+  assert.equal(setup.status(), 'off')
+  mkdirSync(setup.folder, { mode: 0o700 })
+  setup.configure(true)
+  assert.equal(setup.status(), 'ready')
+  const { hooks } = JSON.parse(readFileSync(setup.config, 'utf8'))
+  for (const key of Object.keys(hooks)) {
+    const partial = { ...hooks }
+    delete partial[key]
+    writeFileSync(setup.config, JSON.stringify({ hooks: partial }))
+    assert.equal(await setup.diagnose(), 'repair')
+  }
+  writeFileSync(setup.config, JSON.stringify({ hooks: { Stop: hooks.Stop } }))
+  assert.equal(setup.status(), 'basic')
+  setup.configure(true)
+  writeFileSync(setup.activity, '# 模拟脚本被替换')
+  assert.equal(setup.status(), 'repair')
+  setup.configure(true)
+  assert.equal(setup.status(), 'ready')
 })
 
 test('配置损坏时保持原样，绝不覆盖普通文件或自动写入其他设置', async () => {

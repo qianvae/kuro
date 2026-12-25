@@ -259,10 +259,10 @@ node --input-type=module -e "import { touchMotion } from './src/motion.mjs'; for
 
 先打开[联动界面](../src/Codex.tsx)，找到 `CodexLink` 和 `CodexTip`。前者在小窝里负责连接设置，后者在桌宠窗口里显示一条临时提醒。两个组件通过[预加载脚本](../desktop/preload.cjs)与主进程通信，页面不能传入任意命令或脚本路径。
 
-1. **安装。** 在 [codex.mjs](../desktop/codex.mjs) 中读 `codexSetup`。主进程把打包的 Python 脚本复制到用户数据目录。文件名含内容指纹，脚本更新时命令也会变化，便于重新审阅。安装只合并自己的 Stop 条目，写入前再检查原配置。是否信任命令由 Codex 管理。
+1. **安装。** 在 [codex.mjs](../desktop/codex.mjs) 中读 `codexSetup`。主进程把打包的 Python 脚本复制到用户数据目录。文件名含内容指纹，脚本更新时命令也会变化，便于重新审阅。安装只合并大壮自己的六个事件处理命令，写入前再检查原配置。是否信任命令由 Codex 管理。
 2. **筛选。** Codex 通过标准输入把事件交给 [codex-stop.py](../desktop/codex-stop.py)。Python 用 `-I -S` 隔离模块搜索路径，避免加载当前仓库的同名模块。`message()` 只取目录最后一段，并将会话和轮次编号一起做 SHA-256 摘要。同一会话里的下一轮会得到新摘要。原始回复不会经套接字发给大壮。
 3. **接收。** 回到 `codexReceiver`。Unix 套接字放在仅当前用户可访问的目录里，无需监听网络端口。一次消息可能分多次到达，收齐换行符才解析。接收器记住最近 512 个摘要，避免同一轮重复响铃。大壮下线时脚本安静退出，不要求 Codex 重试。
-4. **展示。** 在 [main.cjs](../desktop/main.cjs) 中搜索 `lastStop`。真实事件更新时间，测试事件只试送气泡，探测只确认通道。主进程把气泡合并到窗口快照，30 秒后清除，不写入存档。[Floating](../src/main.tsx) 给任务、生活提醒和晨报让位。[newCue](../desktop/state.mjs) 比较气泡时间，只由[小窝窗口](../src/store.ts)播放一次提示音。
+4. **展示。** 在 [main.cjs](../desktop/main.cjs) 中搜索 `lastStop`。真实事件更新时间，测试事件只试送气泡，探测只确认通道。主进程把气泡合并到窗口快照，30 秒后清除，不写入存档。[Floating](../src/main.tsx) 给任务、生活提醒和晨报让位。[newCue](../desktop/state.mjs) 比较气泡序号，只由[小窝窗口](../src/store.ts)播放一次提示音。
 
 运行 `node --test tests/codex.test.mjs`，观察重复投递、损坏配置和离线退出。接着运行 `npm run build` 和 `node tests/codex-desktop.mjs`。[桌面测试](../tests/codex-desktop.mjs) 在临时目录里运行真实脚本，用样例事件检查气泡、声音和解除联动。它不会修改个人 Codex 配置。要验证 Codex 本身是否已信任并执行 Hook，请按 [README](../README.md) 的步骤发送一条真实消息。
 
@@ -294,6 +294,8 @@ node --input-type=module -e "import { touchMotion } from './src/motion.mjs'; for
 2. **识别变化。** 首次检查记录基线，仅恢复仍在运行的任务。后续检查覆盖最近 30 秒内结束的轮次，避免几百毫秒就结束的任务从两次检查之间漏掉。失败和中断走静默清理。读取失败会关闭只读连接，稍后重试。
 3. **去重。** 对照 [Python Stop 脚本](../desktop/codex-stop.py) 与 `identity`，两边都对相同的会话编号和轮次编号做摘要，包括 JSON 逗号后的空格。[任务表](../desktop/codex-tasks.mjs) 记住已经结束的摘要。后到的信号可以补齐来源和时间，只有首次完成能创建气泡。
 4. **显示。** [主进程](../desktop/main.cjs) 把两路信号交给 `receiveCodex`，窗口复用原来的动作和声音逻辑。[开发页](../src/Codex.tsx) 分开展示桌面端读取状态和脚本检测结果。关闭同步时终止后台线程，旧线程迟到的消息会被忽略。
+5. **同步权限。** [配置检查](../desktop/codex.mjs) 的 `installed()` 用于识别仍需清理的条目。`status()` 只有在六个事件和两份脚本完整时才返回 `ready`。主进程的 `canSyncDesktop` 在发起查询和接收结果时各检查一次，失效时终止线程并移除桌面任务。脚本信任仍由用户在 Codex 中决定。
+6. **隐私模式。** `codexView` 在主进程构造窗口快照，只保留任务状态、来源和本次启动的编号。气泡使用递增序号去重，切换开关不会再响一次。可对照[桌面回归测试](../tests/codex-desktop.mjs)，观察配置残缺、关闭后恢复配置及两个窗口的字段差异。
 
 使用支持 `node:sqlite` 的 Node.js 22.13 或更高版本，运行 `node --test tests/codex-sync.test.mjs`。查看[最小测试数据库](../tests/codex-fixture.mjs)，它没有聊天正文表。运行 `npm run build` 和 `node tests/codex-desktop.mjs`，可用独立临时目录检查 3D 姿势、音频次数及关闭后恢复。
 

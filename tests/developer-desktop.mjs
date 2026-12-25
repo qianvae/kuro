@@ -9,13 +9,18 @@ import { fixture } from './git-fixture.mjs'
 const { dir, repo, git } = fixture()
 const second = fixture('Meadow')
 const file = join(dir, 'companion.json')
-writeFileSync(file, JSON.stringify({ ...initial(), sound: false, morning: false }))
+writeFileSync(
+  file,
+  JSON.stringify({ ...initial(), weatherOutfit: false, sound: false, morning: false }),
+)
 git('commit', '--allow-empty', '-qm', '初始化小窝')
 second.git('commit', '--allow-empty', '-qm', '支持自定义提醒')
 writeFileSync(join(second.repo, 'demo.md'), '# Demo')
 const app = await electron.launch({
   executablePath: process.argv[2],
   args: [...(process.argv[2] ? [] : ['.']), '--user-data-dir=' + dir],
+  // 开发页挂载时会自动检测联动。测试实例只允许访问自己的临时配置目录。
+  env: { ...process.env, CODEX_HOME: join(dir, 'mock-codex') },
   timeout: 18000,
 })
 try {
@@ -87,7 +92,7 @@ try {
   const saved = readFileSync(file, 'utf8')
   assert.equal(JSON.parse(saved).projects.length, 1)
   assert.ok(!saved.includes('新增每日换装'))
-  console.log('Developer desktop passed', dir)
+  console.log('Developer desktop passed')
 } finally {
   await app.close()
 }

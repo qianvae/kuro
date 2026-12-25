@@ -47,7 +47,17 @@ const [folder] = await packager({
   asar: true,
   electronVersion: require('electron/package.json').version,
   electronZipDir: process.env.ELECTRON_ZIP_DIR,
-  ignore: (p) => !!p && !/^\/(?:dist|desktop|package\.json)(?:\/|$)/.test(p),
+  // 打包器直接遍历磁盘，不能只依赖 .gitignore。只接受运行代码和构建资源，
+  // 即便把 Codex 配置误放到 desktop 或 dist 子目录，也不会将它带入 app.asar。
+  ignore: (p) => {
+    if (
+      !p ||
+      ['/desktop', '/dist', '/dist/assets', '/dist/index.html', '/package.json'].includes(p)
+    )
+      return false
+    if (/^\/desktop\/[a-z-]+\.(?:cjs|mjs|py)$/.test(p)) return false
+    return !/^\/dist\/assets\/[\w-]+\.(?:js|css|png)$/.test(p)
+  },
 })
 const bundle = resolve(folder, 'Kuro.app')
 if (!existsSync(bundle)) throw new Error('Missing Kuro.app')

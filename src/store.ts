@@ -53,17 +53,19 @@ export type CodexResult = 'basic' | 'ready' | 'off' | 'error' | 'repair' | 'ok'
 export type CodexJob = {
   desktop?: boolean
   id: number
-  project: string
+  project?: string
   status: 'running' | 'replied'
   started?: number
   finished?: number
 }
 export type State = {
+  codexPrivacy?: boolean
   codexDesktop?: boolean
-  codexDesktopStatus?: 'ready' | 'missing' | 'unavailable'
+  codexDesktopStatus?: 'ready' | 'missing' | 'unavailable' | 'paused'
   codexJobs?: CodexJob[]
   codexWork?: 'running'
-  codexTip?: { test?: boolean; duration?: number; project: string; at: number }
+  codexTip?: { test?: boolean; duration?: number; project?: string; serial: number }
+  codexReply?: number
   lastStop?: number
   developer?: boolean
   projects?: string[]

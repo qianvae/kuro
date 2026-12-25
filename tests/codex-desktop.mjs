@@ -16,7 +16,16 @@ const db = desktopFixture(homeDir)
 db.thread('not-forwarded', 'Desk')
 db.turn('not-forwarded', 'old', 'completed')
 const file = join(dir, 'companion.json')
-writeFileSync(file, JSON.stringify({ ...initial(), developer: true, morning: false, volume: 15 }))
+writeFileSync(
+  file,
+  JSON.stringify({
+    ...initial(),
+    weatherOutfit: false,
+    developer: true,
+    morning: false,
+    volume: 15,
+  }),
+)
 const app = await electron.launch({
   executablePath: process.argv[2],
   args: [...(process.argv[2] ? [] : ['.']), '--user-data-dir=' + dir],
@@ -55,6 +64,8 @@ try {
       })
   })
   await click(home, '开发')
+  const privacy = home.getByRole('switch', { name: 'Codex 隐私模式' })
+  assert.equal(await privacy.isChecked(), true)
   await click(home, '启用联动')
   await home.getByText('本地通道可用').waitFor()
   assert.ok(setup.installed())
@@ -86,6 +97,17 @@ try {
   await pet.screenshot({ path: join(dir, 'stroke.png'), omitBackground: true })
   await send('one')
   await pet.getByText('Codex 有新回复啦').waitFor()
+  // 默认连 IPC 快照都不包含项目名，用户明确关闭隐私模式后才展示当前任务详情。
+  for (const page of [home, pet]) {
+    const s = await page.evaluate(() => window.kuro.read())
+    assert.doesNotMatch(JSON.stringify(s), /Kuro Demo/)
+    assert.equal(s.codexTip.duration, undefined)
+    assert.equal(s.codexTip.at, undefined)
+    assert.ok(s.codexTip.serial > 0)
+    assert.equal(s.lastStop, undefined)
+    assert.equal(s.codexJobs?.[0]?.started, undefined)
+  }
+  await privacy.click()
   await pet.getByText('Kuro Demo').waitFor()
   await home.getByText('已收到 Codex 事件').waitFor()
   await pet.locator('.puppy.reply').waitFor()
@@ -157,6 +179,26 @@ try {
   assert.ok(setup.installed())
   await toggle.click()
   await home.getByText('本地通道可用').waitFor()
+  // 模拟用户在外部删除部分 Hook。只保留 PostToolUse 时也必须暂停，并保留关闭入口。
+  const full = readFileSync(setup.config, 'utf8')
+  const { PostToolUse } = JSON.parse(full).hooks
+  db.turn('not-forwarded', 'partial')
+  await home.waitForFunction(() =>
+    window.kuro.read().codexJobs.some((job) => job.desktop && job.status === 'running'),
+  )
+  writeFileSync(setup.config, JSON.stringify({ hooks: { PostToolUse } }))
+  await home.waitForFunction(() => window.kuro.read().codexDesktopStatus === 'paused')
+  await click(home, '检测连接')
+  await home.getByText('脚本需修复').waitFor()
+  assert.equal(await sync.isVisible(), true)
+  assert.equal(await pet.evaluate(() => window.kuro.read().codexWork), undefined)
+  await sync.click()
+  writeFileSync(setup.config, full)
+  await click(home, '检测连接')
+  await home.getByText('本地通道可用').waitFor()
+  assert.equal(await sync.isChecked(), false)
+  await home.waitForTimeout(1250)
+  assert.equal(await pet.evaluate(() => window.kuro.read().codexWork), undefined)
   await click(home, '解除联动')
   await home.getByText('未启用').waitFor()
   assert.equal(setup.installed(), false)
@@ -165,7 +207,7 @@ try {
     readFileSync(file, 'utf8'),
     /secret-content|not-forwarded|Kuro Demo|Desk\b|codexTip|lastStop|codexJobs/,
   )
-  console.log('Codex desktop passed', dir)
+  console.log('Codex desktop passed')
 } finally {
   await app.close()
   db.close()

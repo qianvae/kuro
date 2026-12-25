@@ -314,6 +314,9 @@ async function start() {
   // Codex 的连接状态、最近一次 Stop 时间和气泡均不进入 companion.json。
   const setup = codexSetup(dir)
   let codexTip, codexTimer, lastStop, codexListening
+  // 窗口只需识别是否为一条新回复，不必拿到真实的接收时间。切换隐私偏好不会重播提示音。
+  let tipSerial = 0,
+    replySerial = 0
   const work = codexTasks()
   let jobs = []
   let desktopStatus
@@ -321,42 +324,61 @@ async function start() {
   function receiveCodex(event) {
     const now = Date.now()
     const result = event.test ? event : work.accept(event, now)
-    if (event.kind === 'stop' && result) lastStop = now
-    updateWork(result, now)
+    if (event.kind === 'stop' && result) {
+      lastStop = now
+      replySerial++
+    }
+    updateWork(result)
   }
   const bridge = codexReceiver(setup, (event) => {
-    if (!quitting && state.developer && setup.installed()) receiveCodex(event)
+    if (quitting || !state.developer || !codexListening) return
+    const mode = setup.status()
+    if (mode === 'ready' || (mode === 'basic' && (event.test || event.kind === 'stop')))
+      receiveCodex(event)
   })
   const desktop = desktopMonitor(path.dirname(setup.config), ({ status, events }) => {
-    if (quitting || !state.developer || state.codexDesktop === false || !codexListening) return
+    // 查询期间用户可能撤掉 Hook 或关闭同步，返回时重新检查，旧结果不会进入任务表。
+    if (!canSyncDesktop()) return
     if (desktopStatus !== status) {
       desktopStatus = status
       broadcast()
     }
     for (const event of events) receiveCodex(event)
   })
-  function pollDesktop() {
-    if (!codexListening || !state.developer || state.codexDesktop === false || quitting) return
+  function pauseDesktop(status) {
+    desktop.stop()
+    if (desktopStatus === status && !jobs.some((job) => job.desktop)) return
+    desktopStatus = status
+    work.removeDesktop()
+    jobs = work.list()
+    clearCodex()
+  }
+  // 连接检测、每秒轮询和回调走同一条判断路径。配置异常时立即释放数据库连接。
+  function canSyncDesktop() {
+    if (!codexListening || !state.developer || state.codexDesktop === false || quitting)
+      return false
+    let mode
     try {
-      if (!setup.installed()) return stopCodex()
-      desktop.poll()
+      mode = setup.status()
     } catch {
-      // 外部配置暂时不可读时暂停查询。仍保留独立的 Hook 通道。
-      desktop.stop()
-      if (desktopStatus !== 'unavailable') {
-        desktopStatus = 'unavailable'
-        broadcast()
-      }
+      mode = 'error'
     }
+    if (mode === 'ready') return true
+    if (mode === 'off') stopCodex()
+    else pauseDesktop('paused')
+    return false
+  }
+  function pollDesktop() {
+    if (canSyncDesktop()) desktop.poll()
   }
   // 状态变化时才广播。主进程只传开始和结束时刻，每秒递增的计时器留在可见的开发页。
-  function updateWork(result, now) {
+  function updateWork(result) {
     if (!result) return
     jobs = work.list()
     // 普通状态变化返回 true，只刷新工作列表。只有轮次完成和手动测试才带气泡数据。
     if (result !== true && !state.quiet) {
       clearTimeout(codexTimer)
-      codexTip = { ...result, at: now }
+      codexTip = { ...result, serial: ++tipSerial }
       codexTimer = setTimeout(clearCodex, 30000)
       if (!result.test && !state.visible && !mirrorHidden() && Notification.isSupported()) {
         const n = new Notification({
@@ -429,8 +451,26 @@ async function start() {
   function meetingVisible() {
     return !state.quiet && !mirrorHidden()
   }
-  // 来自系统和收件箱的状态也只在运行时合并。
-  // 项目目录仅供小窝展示。桌宠只收到不含项目名、路径和提交信息的庆祝信号。
+  // 隐私模式默认开启。在主进程先裁剪字段，避免原始项目名留在页面状态或悬浮提示中。
+  // 开启投屏自动隐藏时，即使用户平时选择显示详情，也只给小窝发送匿名状态。
+  function codexView(sender) {
+    const privateMode = state.codexPrivacy !== false || mirrorHidden()
+    const inPanel = sender === panel.webContents
+    return {
+      codexTip:
+        privateMode && codexTip ? { serial: codexTip.serial, test: codexTip.test } : codexTip,
+      codexDesktopStatus: inPanel ? desktopStatus : undefined,
+      codexJobs: !inPanel
+        ? undefined
+        : privateMode
+          ? jobs.map(({ id, status, desktop }) => ({ id, status, desktop }))
+          : jobs,
+      codexWork: jobs[0]?.status === 'running' ? 'running' : undefined,
+      codexReply: inPanel && lastStop ? replySerial : undefined,
+      lastStop: inPanel && !privateMode ? lastStop : undefined,
+    }
+  }
+  // 系统、收件箱和 Codex 状态只在运行时合并，Git 项目列表仅供小窝展示。
   const view = (sender) => ({
     ...state,
     // 小窝的开关表示长期偏好。桌宠根据实际可见性决定是否开始送信。
@@ -445,11 +485,7 @@ async function start() {
     naturalRest: naturalRest(),
     mail,
     loginStatus,
-    codexTip,
-    codexDesktopStatus: sender === panel.webContents ? desktopStatus : undefined,
-    codexJobs: sender === panel.webContents ? jobs : undefined,
-    codexWork: jobs[0]?.status === 'running' ? 'running' : undefined,
-    lastStop: sender === panel.webContents ? lastStop : undefined,
+    ...codexView(sender),
     projects: sender === panel.webContents ? state.projects : undefined,
   })
   // 日历不写入持久化的 state.alerts，必须在消费日历提示音的同一位置处理隐藏窗口。
@@ -628,13 +664,18 @@ async function start() {
         return 'off'
       }
       if (!['install', 'check', 'test'].includes(op)) return 'error'
-      if (op !== 'install' && !setup.installed()) return 'off'
+      if (op !== 'install' && !setup.installed()) {
+        stopCodex()
+        return 'off'
+      }
       await listenCodex()
       if (!state.developer || !codexListening) return 'off'
       if (op === 'install') setup.configure(true)
+      const result = await setup.diagnose(op === 'test')
       pollDesktop()
-      return await setup.diagnose(op === 'test')
+      return result
     } catch {
+      stopCodex()
       return 'error'
     }
   })
@@ -714,6 +755,7 @@ async function start() {
       calendar.acknowledge(action.id, action.type === 'calendarLater')
       return
     }
+    if (action.type === 'codexPrivacy' && event.sender !== panel.webContents) return
     if (action.type === 'codexDesktop') {
       if (
         event.sender !== panel.webContents ||
@@ -723,13 +765,7 @@ async function start() {
         return
       commit(action)
       if (action.value) pollDesktop()
-      else {
-        desktop.stop()
-        desktopStatus = undefined
-        work.removeDesktop()
-        jobs = work.list()
-        clearCodex()
-      }
+      else pauseDesktop(undefined)
       return
     }
     if (action.type !== 'login') return commit(action)
@@ -821,7 +857,7 @@ async function start() {
       commit({ type: 'tick' })
     // 先处理到期任务，再判断晨报。这样两个提醒恰好同时到达时，晨报能看见刚入队的任务。
     pollDesktop()
-    if (jobs.length) updateWork(work.tick(now), now)
+    if (jobs.length) updateWork(work.tick(now))
     // 启动和唤醒后先等最新日历，避免在会议提醒到达前把晨报标记成今天已读。
     const blocked =
       calendar.status === 'loading' ||

@@ -35,7 +35,7 @@ export function newCue(previous, next) {
     return 'task'
   // 序号由主进程按日程实例递增。列表重排、退出安静模式或结束镜像不会让同一场会议再响。
   if (next.calendarCue && next.calendarCue !== previous.calendarCue) return 'task'
-  if (next.codexTip && next.codexTip.at !== previous.codexTip?.at) return 'mail'
+  if (next.codexTip && next.codexTip.serial !== previous.codexTip?.serial) return 'mail'
   if (next.morningUntil && !previous.morningUntil && !previous.morningRemaining) return 'mail'
   if (next.mail?.length) {
     const known = new Set(previous.mail?.map((m) => m.id))
@@ -139,9 +139,10 @@ export function update(state, action, now = Date.now()) {
       s.volume = Math.max(5, Math.min(100, Math.round(value)))
       break
     // 这些动作只能由主进程的项目入口生成。只保存开关与目录，Git 快照在每次打开时重新读取。
+    case 'codexPrivacy':
     case 'codexDesktop':
       if (!state.developer || typeof value !== 'boolean') return state
-      s.codexDesktop = value
+      s[type] = value
       break
     case 'developer':
       if (typeof value !== 'boolean' || value === state.developer) return state

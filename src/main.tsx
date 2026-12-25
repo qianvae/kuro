@@ -256,7 +256,7 @@ function Floating() {
   useEffect(() => {
     if (codexTip && canNotify && !carrying && pose === 'idle')
       play(codexTip.test ? 'notice' : 'reply', 2200)
-  }, [codexTip?.at])
+  }, [codexTip?.serial])
   // Git 只在空闲时庆祝，不打断叼信、拖动或用户操作。订阅随可用状态更新，忙时不积压动画。
   const canCelebrate = canDeliver && !active && pose === 'idle' && !carrying
   useEffect(() => {
@@ -286,7 +286,7 @@ function Floating() {
     >
       <Alert />
       {!alerts.length && !quiet && morningUntil && <MorningTip />}
-      {canNotify && codexTip && <CodexTip key={codexTip.at} tip={codexTip} />}
+      {canNotify && codexTip && <CodexTip key={codexTip.serial} tip={codexTip} />}
       {canDeliver && next && <MailTip next={next} later={later} count={unread.length} />}
       {preview && !alerts.length && !morningUntil && (
         <small>试送{pose === 'jobs' ? '信封' : '报纸'} · 点我收起</small>
