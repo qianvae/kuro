@@ -118,8 +118,9 @@ export function calendarMonitor(read, onChange, clock = () => Date.now()) {
       const ids = new Set(rows.map((e) => e.id))
       if (status === 'ready') for (const id of handled.keys()) if (!ids.has(id)) handled.delete(id)
     }
-    // 内容相同也可能刚跨入十分钟窗口，或在查询期间退出静音。用返回时刻重新计算。
-    check(now, changed || before !== status || due.some((e) => !announced.has(e.id)))
+    // 读取期间首场可能刚好开始，旧队列会先移除它。即使返回的数据相同，
+    // 只要还有待提醒的会议，就在刷新结束时重新核对系统通知摘要。
+    check(now, changed || before !== status || due.length > 0)
   }
   // 清除睡前的事件与气泡，保留本次会话的推迟、确认与提示音记录。
   function invalidate() {

@@ -63,6 +63,7 @@ try {
         },
         { key: 'holiday', title: '纪念日', start: now - 1000, end: now + 86400000, allDay: true },
       ]
+      if (globalThis.extraMeetings) events.push(...globalThis.extraMeetings)
       return done(null, JSON.stringify({ status: 'ready', events }))
     }
   })
@@ -155,6 +156,19 @@ try {
     globalThis.start = Date.now() + 550000
     globalThis.delayMode = ''
     globalThis.notices = []
+    globalThis.closed = 0
+    // 先取消同时间的其中一场，再取消原来最早的会议，分别验证场次和时间更新。
+    globalThis.extraMeetings = ['A', 'B'].map((key) => ({
+      key,
+      title: '临时会议' + key,
+      start: Date.now() + 3 * 60000,
+      end: Date.now() + 1800000,
+      allDay: false,
+    }))
+    Notification.prototype.close = function () {
+      globalThis.closed++
+      this.emit('close')
+    }
     Notification.isSupported = () => true
     Notification.prototype.show = function () {
       globalThis.notices.push({ body: this.body, silent: this.silent })
@@ -169,10 +183,48 @@ try {
   const notices = await app.evaluate(() => globalThis.notices)
   assert.equal(notices.length, 1)
   assert.equal(notices[0].silent, true)
-  assert.doesNotMatch(notices[0].body, /迭代计划会/)
+  assert.match(notices[0].body, /3 场/)
+  const originalCue = (await read()).calendarCue
+  for (const remaining of [1, 0]) {
+    await app.evaluate(() => {
+      globalThis.extraMeetings.pop()
+      globalThis.testClock += 61000
+    })
+    await home.waitForFunction(
+      (count) => window.kuro.read().alerts[0]?.others?.length === count,
+      remaining,
+      { polling: 150 },
+    )
+    const { notices, closed } = await app.evaluate(() => ({
+      notices: globalThis.notices,
+      closed: globalThis.closed,
+    }))
+    assert.equal(closed, 2 - remaining)
+    assert.equal(notices.length, 3 - remaining)
+    assert.ok(notices.every((n) => n.silent && !/迭代计划会|临时会议/.test(n.body)))
+    const summary = notices.at(-1).body
+    if (remaining) assert.match(summary, /2 场/)
+    else {
+      assert.doesNotMatch(summary, /2 场|3 场/)
+      const expected = new Date((await read()).alerts[0].calendarStart).toLocaleTimeString(
+        'zh-CN',
+        { hour: '2-digit', minute: '2-digit', hour12: false },
+      )
+      assert.ok(summary.includes(expected))
+      assert.ok(!notices[0].body.includes(expected))
+    }
+    assert.equal((await read()).calendarCue, originalCue)
+  }
+  // 再刷新一次相同的会议，不能把同一条系统通知反复弹出。
+  await app.evaluate(() => {
+    globalThis.testClock += 61000
+  })
+  await home.waitForTimeout(1300)
+  assert.equal(await app.evaluate(() => globalThis.notices.length), 3)
   assert.equal((await read()).morningUntil, undefined)
   await home.evaluate(() => window.kuro.action({ type: 'visible', value: true }))
   await pet.getByRole('button', { name: '看日程' }).click()
+  assert.equal(await app.evaluate(() => globalThis.closed), 3)
   await home.getByRole('button', { name: '回到小窝' }).waitFor()
   await home.waitForTimeout(1300)
   assert.equal((await read()).morningUntil, undefined)

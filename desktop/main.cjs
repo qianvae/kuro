@@ -506,6 +506,12 @@ async function start() {
   // 日历不写入持久化的 state.alerts，必须在消费日历提示音的同一位置处理隐藏窗口。
   // 锁屏通知不展示会名。Web Audio 负责声音，系统通知始终静音。
   let meetingNotice
+  function closeMeetingNotice() {
+    // 先解除关联，防止系统在 close 时回调上一条通知，影响刚替换的新通知。
+    const previous = meetingNotice
+    meetingNotice = undefined
+    previous?.notice.close()
+  }
   function notifyMeeting(tip) {
     const fallback = () => {
       if (!quitting && meetingVisible() && calendar.tip && !state.visible && !panel.isVisible())
@@ -524,12 +530,18 @@ async function start() {
         : time + ' 有日程，点击查看',
       silent: true,
     })
-    meetingNotice = notice
+    // 只保留通知实际展示的两项信息。撤销、开始或过期可以改变摘要，却没有新会议需要响铃。
+    meetingNotice = { notice, start: tip.calendarStart, count: tip.others.length + 1 }
     notice.on('click', () => {
-      if (notice === meetingNotice && meetingVisible()) open('morning')
+      if (notice === meetingNotice?.notice && meetingVisible()) open('morning')
+    })
+    notice.on('close', () => {
+      if (notice === meetingNotice?.notice) meetingNotice = undefined
     })
     notice.on('failed', () => {
-      if (notice === meetingNotice) fallback()
+      if (notice !== meetingNotice?.notice) return
+      meetingNotice = undefined
+      fallback()
     })
     notice.show()
   }
@@ -538,13 +550,18 @@ async function start() {
     const tip = meetingVisible() ? calendar.tip : undefined
     const fresh = tip && calendar.takeCue()
     const hidden = !state.visible && !panel.isVisible()
-    if (meetingNotice && (!tip || !hidden || fresh)) {
-      meetingNotice.close()
-      meetingNotice = undefined
-    }
-    if (fresh) {
-      calendarCue++
-      if (hidden) notifyMeeting(tip)
+    if (fresh) calendarCue++
+    if (!tip || !hidden) {
+      if (meetingNotice) closeMeetingNotice()
+    } else if (!calendar.refreshing) {
+      // 新批次正常投递。仅更新已显示的摘要时静默替换，不重新消费提示音，也不复活手动关闭的通知。
+      const changed =
+        meetingNotice &&
+        (meetingNotice.start !== tip.calendarStart || meetingNotice.count !== tip.others.length + 1)
+      if (fresh || changed) {
+        closeMeetingNotice()
+        notifyMeeting(tip)
+      }
     }
     for (const win of [pet, panel]) win.webContents.send('state', view(win.webContents))
   }
@@ -918,7 +935,7 @@ async function start() {
   powerMonitor.on('resume', tick)
   powerMonitor.on('resume', () => refreshInbox())
   app.on('will-quit', () => {
-    meetingNotice?.close()
+    closeMeetingNotice()
     calendar.stop()
     mirror.stop()
     clearInterval(timer)
