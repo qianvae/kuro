@@ -103,7 +103,7 @@ export function CodexLink({ panelVisible }: { panelVisible: boolean }) {
   const {
     lastStop,
     codexReply,
-    codexDesktopStatus,
+    codexHookStatus,
     codexJobs = [],
     quiet,
     sound,
@@ -111,13 +111,8 @@ export function CodexLink({ panelVisible }: { panelVisible: boolean }) {
     codexPrivacy = true,
   } = useKuro()
   const [checked, setStatus] = useState<CodexResult>()
-  // 配置可能在开发页打开期间被外部改动，优先展示主进程最近一次读取的状态。
-  const status =
-    codexDesktopStatus === 'paused' && checked === 'ready'
-      ? 'repair'
-      : codexDesktopStatus === 'ready' && checked === 'repair'
-        ? 'ready'
-        : checked
+  // 主进程独立广播 Hook 状态，关闭桌面同步不能把故障覆盖成上一次手动检测的结果。
+  const status = codexHookStatus ?? checked
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   async function run(op: 'check' | 'test' | 'install' | 'remove') {
@@ -147,7 +142,7 @@ export function CodexLink({ panelVisible }: { panelVisible: boolean }) {
     void run('check')
   }, [])
   // 收到新回复后，不再展示上一次测试的提示。
-  useEffect(() => setNotice(''), [codexReply])
+  useEffect(() => setNotice(''), [codexReply, codexHookStatus])
   const online = status === 'ready' || status === 'basic'
   const label = !status
     ? '检测中'
@@ -221,7 +216,7 @@ export function CodexLink({ panelVisible }: { panelVisible: boolean }) {
         <p>隐藏回复气泡和 Codex 任务中的项目名、时间与耗时，保留工作状态和提示音。</p>
       </div>
       {online && <WorkList jobs={codexJobs} visible={panelVisible} />}
-      {notice && <p role="status">{notice}</p>}
+      {online && notice && <p role="status">{notice}</p>}
     </section>
   )
 }

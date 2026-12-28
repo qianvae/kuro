@@ -61,6 +61,7 @@ export type CodexJob = {
 export type State = {
   codexPrivacy?: boolean
   codexDesktop?: boolean
+  codexHookStatus?: Exclude<CodexResult, 'ok'>
   codexDesktopStatus?: 'ready' | 'missing' | 'unavailable' | 'paused'
   codexJobs?: CodexJob[]
   codexWork?: 'running'

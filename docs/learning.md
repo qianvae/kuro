@@ -295,6 +295,7 @@ node --input-type=module -e "import { touchMotion } from './src/motion.mjs'; for
 3. **去重。** 对照 [Python Stop 脚本](../desktop/codex-stop.py) 与 `identity`，两边都对相同的会话编号和轮次编号做摘要，包括 JSON 逗号后的空格。[任务表](../desktop/codex-tasks.mjs) 记住已经结束的摘要。后到的信号可以补齐来源和时间，只有首次完成能创建气泡。
 4. **显示。** [主进程](../desktop/main.cjs) 把两路信号交给 `receiveCodex`，窗口复用原来的动作和声音逻辑。[开发页](../src/Codex.tsx) 分开展示桌面端读取状态和脚本检测结果。关闭同步时终止后台线程，旧线程迟到的消息会被忽略。
 5. **同步权限。** [配置检查](../desktop/codex.mjs) 的 `installed()` 用于识别仍需清理的条目。`status()` 只有在六个事件和两份脚本完整时才返回 `ready`。主进程的 `canSyncDesktop` 在发起查询和接收结果时各检查一次，失效时终止线程并移除桌面任务。脚本信任仍由用户在 Codex 中决定。
+   `refreshHooks` 即使在关闭桌面同步时也会检查正在监听的 Hook，把 `codexHookStatus` 独立发给开发页。`inspect()` 同时判断 Stop 是否完整。活动条目损坏时收起无法跟踪的任务，保留有效的 Stop 提醒。接收器先交给主进程处理，接受后才写入 `seen`，被拒绝的轮次恢复后可以重投。
 6. **隐私模式。** `codexView` 在主进程构造窗口快照，只保留任务状态、来源和本次启动的编号。气泡使用递增序号去重，切换开关不会再响一次。可对照[桌面回归测试](../tests/codex-desktop.mjs)，观察配置残缺、关闭后恢复配置及两个窗口的字段差异。
 
 使用支持 `node:sqlite` 的 Node.js 22.13 或更高版本，运行 `node --test tests/codex-sync.test.mjs`。查看[最小测试数据库](../tests/codex-fixture.mjs)，它没有聊天正文表。运行 `npm run build` 和 `node tests/codex-desktop.mjs`，可用独立临时目录检查 3D 姿势、音频次数及关闭后恢复。

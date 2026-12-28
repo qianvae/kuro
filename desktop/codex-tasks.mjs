@@ -95,8 +95,11 @@ export function codexTasks() {
     accept,
     tick,
     list,
-    removeDesktop() {
-      for (const [key, task] of tasks) if (task.desktop) tasks.delete(key)
+    // 手动关闭桌面同步只移除桌面任务。Hook 残缺时，其他运行中的任务也可能收不到结束事件。
+    // 仅移出工作列表，不写入 ended，迟到的有效 Stop 仍能提醒一次。
+    removeUntracked(hooksIncomplete = false) {
+      for (const [key, task] of tasks)
+        if (task.desktop || (hooksIncomplete && task.status === 'running')) tasks.delete(key)
     },
     clear() {
       tasks.clear()

@@ -319,7 +319,7 @@ async function start() {
     replySerial = 0
   const work = codexTasks()
   let jobs = []
-  let desktopStatus
+  let hookStatus, desktopStatus
   // 两路共用任务表、气泡和声音。只有接到完成事件才更新最近回复时间。
   function receiveCodex(event) {
     const now = Date.now()
@@ -331,10 +331,11 @@ async function start() {
     updateWork(result)
   }
   const bridge = codexReceiver(setup, (event) => {
-    if (quitting || !state.developer || !codexListening) return
-    const mode = setup.status()
-    if (mode === 'ready' || (mode === 'basic' && (event.test || event.kind === 'stop')))
-      receiveCodex(event)
+    if (quitting || !state.developer || !codexListening) return false
+    const { mode, stopReady } = refreshHooks()
+    if (mode !== 'ready' && !(stopReady && (event.test || event.kind === 'stop'))) return false
+    receiveCodex(event)
+    return true
   })
   const desktop = desktopMonitor(path.dirname(setup.config), ({ status, events }) => {
     // 查询期间用户可能撤掉 Hook 或关闭同步，返回时重新检查，旧结果不会进入任务表。
@@ -345,28 +346,40 @@ async function start() {
     }
     for (const event of events) receiveCodex(event)
   })
-  function pauseDesktop(status) {
+  function pauseDesktop(status, hooksIncomplete = false) {
     desktop.stop()
-    if (desktopStatus === status && !jobs.some((job) => job.desktop)) return
     desktopStatus = status
-    work.removeDesktop()
+    work.removeUntracked(hooksIncomplete)
     jobs = work.list()
     clearCodex()
   }
-  // 连接检测、每秒轮询和回调走同一条判断路径。配置异常时立即释放数据库连接。
-  function canSyncDesktop() {
-    if (!codexListening || !state.developer || state.codexDesktop === false || quitting)
-      return false
-    let mode
+  // Hook 完整性独立于同步偏好和 SQLite 状态。即使关闭数据库，仍检查正在监听的
+  // Hook，及时结束失去跟踪的工作动画。配置正常后允许新事件或迟到的 Stop 再进入。
+  function refreshHooks() {
+    let check
     try {
-      mode = setup.status()
+      check = setup.inspect()
     } catch {
-      mode = 'error'
+      check = { mode: 'error', stopReady: false }
     }
-    if (mode === 'ready') return true
-    if (mode === 'off') stopCodex()
-    else pauseDesktop('paused')
-    return false
+    if (check.mode === 'off') {
+      stopCodex()
+      return check
+    }
+    const changed = hookStatus !== check.mode
+    hookStatus = check.mode
+    if (hookStatus !== 'ready') {
+      const next = state.codexDesktop === false ? undefined : 'paused'
+      if (changed || desktopStatus !== next) pauseDesktop(next, true)
+    } else if (changed) {
+      if (desktopStatus === 'paused') desktopStatus = undefined
+      broadcast()
+    }
+    return check
+  }
+  function canSyncDesktop() {
+    if (!codexListening || !state.developer || quitting) return false
+    return refreshHooks().mode === 'ready' && state.codexDesktop !== false
   }
   function pollDesktop() {
     if (canSyncDesktop()) desktop.poll()
@@ -427,7 +440,8 @@ async function start() {
       console.warn('Codex Hook 配置无法读取')
     }
   }
-  function stopCodex() {
+  function stopCodex(mode = 'off') {
+    hookStatus = mode
     desktop.stop()
     desktopStatus = undefined
     work.clear()
@@ -459,6 +473,7 @@ async function start() {
     return {
       codexTip:
         privateMode && codexTip ? { serial: codexTip.serial, test: codexTip.test } : codexTip,
+      codexHookStatus: inPanel ? hookStatus : undefined,
       codexDesktopStatus: inPanel ? desktopStatus : undefined,
       codexJobs: !inPanel
         ? undefined
@@ -675,7 +690,7 @@ async function start() {
       pollDesktop()
       return result
     } catch {
-      stopCodex()
+      stopCodex('error')
       return 'error'
     }
   })

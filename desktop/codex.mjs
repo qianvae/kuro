@@ -110,15 +110,18 @@ export function codexSetup(dir, home = process.env.CODEX_HOME || join(homedir(),
   }
   // 有残留配置时必须允许用户解除联动，但只有完整配置可以开启数据库查询。
   // 单独保留旧 Stop 仍可接收回复。部分活动事件缺失时，引导用户修复配置。
-  function status() {
+  // 在同一份配置快照中分别检查 Stop 和完整联动。活动条目缺失时，
+  // 仍可处理原始 Stop 脚本送达的完成消息，但绝不据此开启桌面数据库。
+  function inspect() {
     const { installed, entries } = read()
-    if (!installed) return 'off'
-    if (!entries[0].installed || !validScript(script, source)) return 'repair'
-    if (!entries.slice(1).some((e) => e.installed)) return 'basic'
-    if (!entries.every((e) => e.installed) || !validScript(activity, activitySource))
-      return 'repair'
-    return 'ready'
+    if (!installed) return { mode: 'off', stopReady: false }
+    if (!entries[0].installed || !validScript(script, source))
+      return { mode: 'repair', stopReady: false }
+    if (!entries.slice(1).some((e) => e.installed)) return { mode: 'basic', stopReady: true }
+    const complete = entries.every((e) => e.installed) && validScript(activity, activitySource)
+    return { mode: complete ? 'ready' : 'repair', stopReady: true }
   }
+  const status = () => inspect().mode
   async function diagnose(test = false) {
     const mode = status()
     if (mode !== 'ready' && mode !== 'basic') return mode
@@ -133,6 +136,7 @@ export function codexSetup(dir, home = process.env.CODEX_HOME || join(homedir(),
     activity,
     config,
     configure,
+    inspect,
     status,
     diagnose,
     installed: () => read().installed,
@@ -169,16 +173,18 @@ export function codexReceiver(setup, receive) {
       client.pause()
       try {
         const event = JSON.parse(text)
-        if (event.kind === 'test') receive({ test: true, project: '' })
-        else if (event.kind !== 'probe') {
+        if (event.kind === 'test') {
+          if (receive({ test: true, project: '' }) === false) return client.end('ignored')
+        } else if (event.kind !== 'probe') {
           const message = decode(event)
           if (!message) return client.destroy()
           if (message.kind !== 'stop' || !seen.has(message.key)) {
+            // 回调显式返回 false 或抛错表示未接收，允许修复配置后重投同一轮。
+            if (receive(message) === false) return client.end('ignored')
             if (message.kind === 'stop') {
               seen.add(message.key)
               if (seen.size > 512) seen.delete(seen.values().next().value)
             }
-            receive(message)
           }
         }
         client.end('ok')

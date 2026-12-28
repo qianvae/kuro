@@ -81,6 +81,7 @@ test('同步权限需要六个完整条目和原始脚本，独立 Stop 只允�
     delete partial[key]
     writeFileSync(setup.config, JSON.stringify({ hooks: partial }))
     assert.equal(await setup.diagnose(), 'repair')
+    assert.equal(setup.inspect().stopReady, key !== 'Stop')
   }
   writeFileSync(setup.config, JSON.stringify({ hooks: { Stop: hooks.Stop } }))
   assert.equal(setup.status(), 'basic')
@@ -99,6 +100,26 @@ test('配置损坏时保持原样，绝不覆盖普通文件或自动写入其�
   assert.equal(existsSync(setup.script), false)
 })
 
+test('Stop 被拒绝后可以重投，成功后只接收一次', async (t) => {
+  const setup = fixture()
+  let attempts = 0
+  const receiver = codexReceiver(setup, () => ++attempts > 1)
+  await receiver.start()
+  t.after(() => receiver.close())
+  setup.configure(true)
+  for (let i = 0; i < 3; i++) {
+    await new Promise((resolve, reject) => {
+      const child = execFile('/usr/bin/python3', ['-I', '-S', setup.script], (err) =>
+        err ? reject(err) : resolve(),
+      )
+      child.stdin.end(
+        JSON.stringify({ hook_event_name: 'Stop', session_id: 'demo', turn_id: 'one' }),
+      )
+    })
+  }
+  assert.equal(attempts, 2)
+})
+
 test('大壮不在线时，Stop 仍然安静退出', async () => {
   const setup = fixture()
   const receiver = codexReceiver(setup, () => {})
@@ -114,6 +135,20 @@ test('大壮不在线时，Stop 仍然安静退出', async () => {
 })
 
 import { codexTasks } from '../desktop/codex-tasks.mjs'
+
+test('关闭同步保留纯 Hook 任务，失去跟踪时收起工作状态，迟到的完成事件仍能提醒', () => {
+  const work = codexTasks()
+  work.accept({ kind: 'start', key: 'cli', project: 'sample' }, 1)
+  work.accept({ kind: 'start', key: 'desktop', desktop: true }, 1)
+  work.removeUntracked()
+  assert.equal(work.list().length, 1)
+  assert.equal(work.list()[0].project, 'sample')
+  work.removeUntracked(true)
+  assert.deepEqual(work.list(), [])
+  const stop = { kind: 'stop', key: 'cli', project: 'sample' }
+  assert.equal(work.accept(stop, 2).project, 'sample')
+  assert.equal(work.accept(stop, 3), false)
+})
 
 test('并行轮次独立计时，授权事件后长时间无进展也保持工作，完成只通知一次', () => {
   const work = codexTasks()
